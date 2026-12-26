@@ -413,6 +413,38 @@ function addFolderProject(existing, dir) {
   return { project, projects: prior.concat(project) };
 }
 
+// ── Section folders (where each section opens in a project) ─────────────────
+//
+// Choosing a project opens each section at the project folder's conventional
+// sub-folder for that section, the first one that exists, else the project
+// folder itself. The section's root stays the project folder, so its parent
+// is one click away.
+const SECTION_FOLDER_CONVENTION = {
+  ideas:   ['ideas', 'research'],
+  design:  ['mockups', 'diagrams', 'design'],
+  plan:    ['specs', 'plan', 'planning'],
+  test:    ['tests', 'test'],
+  deploy:  ['deploy', 'infra'],
+  operate: ['runbooks', 'ops'],
+  promote: ['marketing'],
+};
+
+// { <section id>: start folder } for a project folder
+function sectionStartFolders(root) {
+  const out = {};
+  for (const [id, names] of Object.entries(SECTION_FOLDER_CONVENTION)) {
+    out[id] = root;
+    if (!root) continue;
+    for (const name of names) {
+      const dir = path.join(root, name);
+      try {
+        if (fs.statSync(dir).isDirectory()) { out[id] = dir; break; }
+      } catch {}
+    }
+  }
+  return out;
+}
+
 // ── Apps (teamaicoder.json in the project folder) ────────────────────────────
 //
 // An app is a named list of repo/folder paths that are worked on and shipped
@@ -592,7 +624,7 @@ function normalizeIssuesApp(value) {
 //   actionCommand  shell command run for teamaicoder://action links on the
 //                  board; it gets the link's JSON payload on stdin
 
-const HOME_SECTIONS = ['ideas', 'design', 'plan', 'test', 'deploy', 'operate'];
+const HOME_SECTIONS = ['ideas', 'design', 'plan', 'test', 'deploy', 'operate', 'promote'];
 
 // A page location → a file:// or http(s) URL, or null. Accepts ~/…, bare
 // absolute paths and file://~/… (expanded against home).
@@ -870,6 +902,7 @@ module.exports = {
   projectRoot, resolveProjects, mergeProjects, importProjects,
   projectFromFolder, addFolderProject,
   normalizeIssueBoards, normalizeIssuesApp,
+  SECTION_FOLDER_CONVENTION, sectionStartFolders,
   APPS_FILE, parseAppsFile, resolveAppPath, appPathSpec, defaultApps, resolveApps, loadProjectApps, createAppsFile,
   previewOpenUrl, parseOpenRequest,
   HOME_SECTIONS, normalizePageUrl, normalizeSectionHome, parseRenderedPage, shellQuote, fillProjectCommand, outputTail,

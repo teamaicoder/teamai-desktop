@@ -234,6 +234,34 @@ test.describe('Projects', () => {
     }
   });
 
+  test('each section opens at its conventional folder in the project, with the project folder above it', async () => {
+    const alpha = path.join(fx.workspace, 'alpha');
+    for (const d of ['research', 'specs', 'marketing']) {
+      fs.mkdirSync(path.join(alpha, d));
+      fs.writeFileSync(path.join(alpha, d, `${d}-notes.md`), `# ${d}\n`);
+    }
+    const { app, win } = await launchApp();
+    try {
+      // Ideas is opened before the project is chosen, Promote only after
+      await win.locator('.nav-tab[data-section="ideas"]').click();
+      await chooseAlpha(win);
+      const header = id => win.locator(`#section-${id} .fbs-sidebar-header .sidebar-header-name`);
+      await win.locator('.nav-tab[data-section="ideas"]').click();
+      await expect(header('ideas')).toHaveText('research');
+      await expect(win.locator('#section-ideas')).toContainText('research-notes.md');
+      await win.locator('.nav-tab[data-section="plan"]').click();
+      await expect(header('plan')).toHaveText('specs');
+      await win.locator('.nav-tab[data-section="promote"]').click();
+      await expect(header('promote')).toHaveText('marketing');
+      await expect(win.locator('#section-promote')).toContainText('marketing-notes.md');
+      // No conventional folder: the project folder itself
+      await win.locator('.nav-tab[data-section="deploy"]').click();
+      await expect(header('deploy')).toHaveText('alpha');
+    } finally {
+      await app.close();
+    }
+  });
+
   test('Projects → Re-import picks up portfolio changes', async () => {
     const { app, win } = await launchApp();
     try {

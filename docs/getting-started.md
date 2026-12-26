@@ -31,6 +31,7 @@ The bar across the top holds the stages of a project's life:
 | Test | the code repo or `tests/` | Test runs, CI pages |
 | Deploy | `deploy/`, infra repo | Deploy scripts, hosting dashboards |
 | Operate | `runbooks/` | Runbooks, monitoring dashboards, incident notes |
+| Promote | `marketing/` | Launch copy, changelog, announcement drafts; analytics and channel dashboards in browser tabs |
 | Issues | none | Each app's GitHub Project board (see [Issue Tracking](#5-issue-tracking)) |
 
 Each section except Issues has its own folder, file tree and tabs. None of the folders above is required. A section shows whatever folder you point it at.
@@ -62,7 +63,7 @@ repos:
 
 1. **Projects → Import from Portfolio…** in the menu bar. Choose the portfolio folder (or the repo that contains `portfolio/`), then the workspace folder your checkouts live under (the first time only).
 2. The app scans the workspace, up to four folders deep, for git checkouts and matches each repo by its `origin` remote. A project's folder is `<workspace>/<slug>` when that holds all its checkouts, otherwise the folder that does.
-3. Pick a project from the switcher at the left of the top bar. Build and every section open at the project's folder, and the Build sidebar lists its repos. Repos with no local checkout are greyed out.
+3. Pick a project from the switcher at the left of the top bar. Build opens at the project's folder, and the Build sidebar lists its repos. Repos with no local checkout are greyed out. Each other section opens at its usual folder inside the project when there is one (Ideas at `ideas/` or `research/`, Design at `mockups/`, `diagrams/` or `design/`, Plan & Track at `specs/`, `plan/` or `planning/`, Test at `tests/` or `test/`, Deploy at `deploy/` or `infra/`, Operate at `runbooks/` or `ops/`, Promote at `marketing/`), otherwise at the project's folder, which is always one level up.
 4. To add a single repo or folder that isn't in the portfolio, use **Projects → Add Project Folder…**. Its title comes from the `project:` (or `product:`) field in the folder's `RELEASE.md` or `PRODUCT.md` frontmatter when there is one, so the switcher shows the folder name beside the title (for example `My App · my-app`) whenever they differ. A note beside the switcher confirms the project was added, or updated if a project with that name was already there.
 5. **Projects → Re-import Projects** picks up changes to the portfolio. If a project's folder is wrong, open the right one and choose **Use current folder as project folder** from the switcher; re-imports keep it.
 

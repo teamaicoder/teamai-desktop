@@ -13,6 +13,7 @@ const {
   projectRoot, resolveProjects, mergeProjects, importProjects,
   projectFromFolder, addFolderProject,
   normalizeIssueBoards, normalizeIssuesApp,
+  SECTION_FOLDER_CONVENTION, sectionStartFolders,
   APPS_FILE, parseAppsFile, resolveAppPath, appPathSpec, defaultApps, resolveApps, loadProjectApps, createAppsFile,
   previewOpenUrl, parseOpenRequest,
   normalizePageUrl, normalizeSectionHome, parseRenderedPage, shellQuote, fillProjectCommand, outputTail,
@@ -908,6 +909,31 @@ describe('issue boards', () => {
   });
 });
 
+describe('sectionStartFolders', () => {
+  let tmp;
+  beforeEach(() => { tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'sections-')); });
+  afterEach(() => fs.rmSync(tmp, { recursive: true, force: true }));
+
+  test('each section opens at its first conventional folder that exists, else the project folder', () => {
+    for (const d of ['research', 'mockups', 'diagrams', 'specs', 'marketing']) fs.mkdirSync(path.join(tmp, d));
+    fs.writeFileSync(path.join(tmp, 'tests'), 'a file, not a folder');
+    expect(sectionStartFolders(tmp)).toEqual({
+      ideas: path.join(tmp, 'research'),
+      design: path.join(tmp, 'mockups'),
+      plan: path.join(tmp, 'specs'),
+      test: tmp,
+      deploy: tmp,
+      operate: tmp,
+      promote: path.join(tmp, 'marketing'),
+    });
+  });
+
+  test('covers every section with a folder, and none without a project folder', () => {
+    expect(Object.keys(SECTION_FOLDER_CONVENTION).sort()).toEqual(['deploy', 'design', 'ideas', 'operate', 'plan', 'promote', 'test']);
+    expect(Object.values(sectionStartFolders(null)).every(v => v === null)).toBe(true);
+  });
+});
+
 describe('apps: parseAppsFile', () => {
   test('reads named apps with their paths', () => {
     const text = JSON.stringify({ apps: [{ name: 'Web', paths: ['web'] }, { name: 'API', paths: ['services/api', '../shared'] }], other: 1 });
@@ -1105,7 +1131,7 @@ describe('session: normalizeSession', () => {
     for (const raw of [null, undefined, 'x', 42, { sections: 'nope' }]) {
       const s = normalizeSession(raw);
       expect(s.activeSection).toBe('build');
-      expect(Object.keys(s.sections).sort()).toEqual(['build', 'deploy', 'design', 'ideas', 'operate', 'plan', 'test']);
+      expect(Object.keys(s.sections).sort()).toEqual(['build', 'deploy', 'design', 'ideas', 'operate', 'plan', 'promote', 'test']);
       for (const sec of Object.values(s.sections)) expect(sec).toEqual({ tabs: [], active: null });
     }
   });

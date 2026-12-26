@@ -20,8 +20,8 @@ test.describe('top-level navigation', () => {
   test('all nav tabs are visible', async () => {
     // The Workbench tab stays hidden until its URL is set (see workbench.test.js)
     const tabs = win.locator('.nav-tab:not([hidden])');
-    await expect(tabs).toHaveCount(8);
-    for (const label of ['Ideas', 'Design', 'Plan & Track', 'Build', 'Test', 'Deploy', 'Operate', 'Issues']) {
+    await expect(tabs).toHaveCount(9);
+    for (const label of ['Ideas', 'Design', 'Plan & Track', 'Build', 'Test', 'Deploy', 'Operate', 'Promote', 'Issues']) {
       await expect(win.locator(`.nav-tab:has-text("${label}")`)).toBeVisible();
     }
   });
@@ -51,7 +51,7 @@ test.describe('top-level navigation', () => {
     const errors = [];
     win.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
 
-    const sections = ['ideas', 'design', 'plan', 'build', 'test', 'deploy', 'operate'];
+    const sections = ['ideas', 'design', 'plan', 'build', 'test', 'deploy', 'operate', 'promote', 'issues'];
     for (const section of sections) {
       await win.locator(`.nav-tab[data-section="${section}"]`).click();
       await win.waitForTimeout(100);
