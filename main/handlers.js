@@ -408,6 +408,141 @@ function addFolderProject(existing, dir) {
   return { project, projects: prior.concat(project) };
 }
 
+// ── Apps (teamaicoder.json in the project folder) ────────────────────────────
+//
+// An app is a named list of repo/folder paths that are worked on and shipped
+// together. A path can be a whole repo or a sub-folder of one, so a monorepo
+// slice and a standalone repo are treated the same. Apps are declared in
+// `teamaicoder.json` at the project folder:
+//
+//   { "apps": [ { "name": "Web", "paths": ["web"] },
+//               { "name": "API", "paths": ["services/api", "../shared"] } ] }
+//
+// Paths are relative to the project folder; `~/` and absolute paths are
+// allowed too. Other keys in the file are left alone. With no file, each repo
+// of the project is one app.
+
+const APPS_FILE = 'teamaicoder.json';
+const APP_NAME_MAX = 80;
+const APPS_MAX = 100;
+const APP_PATHS_MAX = 50;
+const APPS_FILE_MAX_BYTES = 256 * 1024;
+
+// teamaicoder.json text → { apps: [{ name, paths }], errors: [message] }.
+// Invalid entries are dropped with a message; valid ones are kept.
+function parseAppsFile(text) {
+  let data;
+  try { data = JSON.parse(text); } catch (e) {
+    return { apps: [], errors: [`${APPS_FILE} is not valid JSON: ${e.message}`] };
+  }
+  if (!data || typeof data !== 'object' || Array.isArray(data)) {
+    return { apps: [], errors: [`${APPS_FILE} must be a JSON object with an "apps" list.`] };
+  }
+  if (data.apps === undefined) return { apps: [], errors: [`${APPS_FILE} has no "apps" list.`] };
+  if (!Array.isArray(data.apps)) return { apps: [], errors: [`"apps" in ${APPS_FILE} must be a list.`] };
+
+  const apps = [];
+  const errors = [];
+  const names = new Set();
+  data.apps.slice(0, APPS_MAX).forEach((a, i) => {
+    const where = `App ${i + 1}`;
+    if (!a || typeof a !== 'object' || Array.isArray(a)) { errors.push(`${where} is not an object.`); return; }
+    const name = typeof a.name === 'string' ? a.name.trim() : '';
+    if (!name) { errors.push(`${where} has no "name".`); return; }
+    if (name.length > APP_NAME_MAX) { errors.push(`${where}: "name" is longer than ${APP_NAME_MAX} characters.`); return; }
+    if (names.has(name.toLowerCase())) { errors.push(`App "${name}" is declared twice.`); return; }
+    if (!Array.isArray(a.paths) || !a.paths.length) { errors.push(`App "${name}" has no "paths" list.`); return; }
+    const paths = [];
+    for (const p of a.paths.slice(0, APP_PATHS_MAX)) {
+      if (typeof p !== 'string' || !p.trim() || p.includes('\0')) { errors.push(`App "${name}" has a path that isn't a non-empty string.`); continue; }
+      if (!paths.includes(p.trim())) paths.push(p.trim());
+    }
+    if (!paths.length) return;
+    names.add(name.toLowerCase());
+    apps.push({ name, paths });
+  });
+  if (data.apps.length > APPS_MAX) errors.push(`Only the first ${APPS_MAX} apps are read.`);
+  return { apps, errors };
+}
+
+// A path as written in teamaicoder.json → an absolute path
+function resolveAppPath(spec, root, home = os.homedir()) {
+  if (spec === '~') return home;
+  if (spec.startsWith('~/')) return path.join(home, spec.slice(2));
+  return path.resolve(root, spec);
+}
+
+// A path as it should be written in teamaicoder.json: relative to the project
+// folder when inside it (or a sibling of it), else absolute
+function appPathSpec(abs, root) {
+  const rel = path.relative(root, abs);
+  if (rel === '') return '.';
+  if (!path.isAbsolute(rel) && !rel.split(path.sep).slice(0, 2).every(part => part === '..')) return rel.split(path.sep).join('/');
+  return abs;
+}
+
+// The apps a project has when it has no teamaicoder.json: one per repo, named
+// after it. Repos with no local checkout are kept, with no paths, so they still
+// show; a folder with no repos is one app.
+function defaultApps(project) {
+  const repos = Array.isArray(project.repos) ? project.repos : [];
+  const apps = [];
+  for (const r of repos) {
+    const name = String(r.repo || '').split('/')[1] || String(r.repo || '');
+    if (!name || apps.some(a => a.name === name)) continue;
+    apps.push(r.path ? { name, paths: [appPathSpec(r.path, project.root)] } : { name, paths: [], repo: r.repo });
+  }
+  if (!apps.length && project.root) apps.push({ name: path.basename(project.root), paths: ['.'] });
+  return apps;
+}
+
+// Each app's paths resolved and checked: { spec, path, exists }
+function resolveApps(apps, root) {
+  return apps.map(a => ({
+    ...a,
+    paths: a.paths.map(spec => {
+      const abs = resolveAppPath(spec, root);
+      let exists = false;
+      try { exists = fs.statSync(abs).isDirectory(); } catch {}
+      return { spec, path: abs, exists };
+    }),
+  }));
+}
+
+// A project's apps: from teamaicoder.json when the project folder has one,
+// else the default (one per repo). A file that can't be used falls back to the
+// default, with the reasons in `errors`.
+// Returns { source: 'file' | 'default', file, apps, errors }.
+function loadProjectApps(project) {
+  const root = project && project.root;
+  if (!root) return { source: 'default', file: null, apps: [], errors: [] };
+  const file = path.join(root, APPS_FILE);
+  let text = null;
+  try {
+    const st = fs.statSync(file);
+    if (st.size > APPS_FILE_MAX_BYTES) {
+      return { source: 'default', file, apps: resolveApps(defaultApps(project), root), errors: [`${APPS_FILE} is larger than ${APPS_FILE_MAX_BYTES / 1024} KB.`] };
+    }
+    text = fs.readFileSync(file, 'utf8');
+  } catch {}
+  if (text === null) return { source: 'default', file, apps: resolveApps(defaultApps(project), root), errors: [] };
+  const parsed = parseAppsFile(text);
+  if (!parsed.apps.length) {
+    return { source: 'default', file, apps: resolveApps(defaultApps(project), root), errors: parsed.errors.length ? parsed.errors : [`${APPS_FILE} declares no apps.`] };
+  }
+  return { source: 'file', file, apps: resolveApps(parsed.apps, root), errors: parsed.errors };
+}
+
+// Write teamaicoder.json with the project's default apps, as a starting point
+// to edit. Never overwrites an existing file. Returns the file's path.
+function createAppsFile(project) {
+  if (!project || !project.root) throw new Error('The project has no folder on this computer.');
+  const file = path.join(project.root, APPS_FILE);
+  const apps = defaultApps(project).filter(a => a.paths.length).map(({ name, paths }) => ({ name, paths }));
+  fs.writeFileSync(file, `${JSON.stringify({ apps }, null, 2)}\n`, { flag: 'wx' });
+  return file;
+}
+
 // ── Section home (a status board pinned first in a section) ──────────────────
 //
 // prefs.sectionHome[<section>] = { refresh, page, projectRefresh, actionCommand }
@@ -695,6 +830,7 @@ module.exports = {
   parseFrontmatter, normalizeRepo, readPortfolio, originUrl, scanWorkspace,
   projectRoot, resolveProjects, mergeProjects, importProjects,
   projectFromFolder, addFolderProject,
+  APPS_FILE, parseAppsFile, resolveAppPath, appPathSpec, defaultApps, resolveApps, loadProjectApps, createAppsFile,
   previewOpenUrl, parseOpenRequest,
   HOME_SECTIONS, normalizePageUrl, normalizeSectionHome, parseRenderedPage, shellQuote, fillProjectCommand, outputTail,
   PROMPT_MAX_CHARS, ACTION_PAYLOAD_MAX_BYTES,

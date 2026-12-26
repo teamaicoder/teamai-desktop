@@ -153,6 +153,87 @@ test.describe('Projects', () => {
     }
   });
 
+  async function chooseAlpha(win) {
+    await importFixture(win, fx);
+    await win.locator('#project-switcher').click();
+    await win.locator('#project-menu .project-menu-item[data-slug="alpha"]').click();
+    await expect(win.locator('#project-switcher')).toContainText('Alpha App');
+  }
+
+  test('apps from teamaicoder.json: a monorepo slice and a whole repo in one app, a missing folder greyed', async () => {
+    const alpha = path.join(fx.workspace, 'alpha');
+    fs.mkdirSync(path.join(alpha, 'mono', 'packages', 'site'), { recursive: true });
+    fs.writeFileSync(path.join(alpha, 'mono', 'packages', 'site', 'index.html'), '<p>site</p>\n');
+    fs.writeFileSync(path.join(alpha, 'teamaicoder.json'), JSON.stringify({ apps: [
+      { name: 'Website', paths: ['mono/packages/site', 'alpha-app'] },
+      { name: 'Docs', paths: ['docs-site'] },
+    ] }));
+    const { app, win } = await launchApp();
+    try {
+      await chooseAlpha(win);
+      const sec = win.locator('#starred-section');
+      await expect(sec.locator('.project-app-heading')).toHaveText(['Website']);
+      const website = sec.locator('.project-repo[data-app="Website"]');
+      await expect(website).toHaveCount(2);
+      await expect(website.nth(0)).toContainText('mono/packages/site');
+      await expect(website.nth(0)).toHaveClass(/nested/);
+      await expect(website.nth(1)).toContainText('alpha-app');
+      const docs = sec.locator('.project-repo[data-app="Docs"]');
+      await expect(docs).toHaveText('Docs');
+      await expect(docs).toHaveClass(/missing/);
+      await expect(docs).toHaveAttribute('title', 'Folder not found: docs-site');
+      // Repos are no longer listed on their own: the apps say what's in the project
+      await expect(sec.locator('.project-repo', { hasText: 'alpha-docs' })).toHaveCount(0);
+
+      // A path row opens that folder
+      await website.nth(0).click();
+      await expect(win.locator('#sidebar-header .sidebar-header-name')).toHaveText('site');
+      await expect(win.locator('#file-list')).toContainText('index.html');
+
+      // The menu offers to edit the file, which opens it in Build
+      await win.locator('#project-switcher').click();
+      await win.locator('#project-menu .project-menu-item.action', { hasText: 'Edit apps' }).click();
+      await expect(win.locator('#tab-bar .tab-chip').filter({ hasText: 'teamaicoder.json' })).toHaveClass(/active/);
+    } finally {
+      await app.close();
+    }
+  });
+
+  test('Define apps creates teamaicoder.json from the repos, and edits to it show straight away', async () => {
+    const file = path.join(fx.workspace, 'alpha', 'teamaicoder.json');
+    const { app, win } = await launchApp();
+    try {
+      await chooseAlpha(win);
+      await win.locator('#project-switcher').click();
+      await win.locator('#project-menu .project-menu-item.action', { hasText: 'Define apps' }).click();
+      await expect(win.locator('#project-note')).toContainText('Created teamaicoder.json');
+      await expect(win.locator('#tab-bar .tab-chip').filter({ hasText: 'teamaicoder.json' })).toHaveClass(/active/);
+      expect(JSON.parse(fs.readFileSync(file, 'utf8'))).toEqual({ apps: [{ name: 'alpha-app', paths: ['alpha-app'] }] });
+
+      // Repos with no checkout aren't in the file, so they no longer show
+      const sec = win.locator('#starred-section');
+      await expect(sec.locator('.project-repo')).toHaveCount(2);   // project folder, alpha-app
+
+      // Edited outside the app: the sidebar follows
+      fs.writeFileSync(file, JSON.stringify({ apps: [{ name: 'Everything', paths: ['.', 'alpha-app'] }] }));
+      await expect(sec.locator('.project-app-heading')).toHaveText(['Everything']);
+      await expect(sec.locator('.project-repo[data-app="Everything"]')).toHaveCount(2);
+
+      // A broken file shows why, and falls back to one app per repo
+      fs.writeFileSync(file, '{"apps": [');
+      await expect(sec.locator('.project-apps-error')).toContainText('not valid JSON');
+      await expect(sec.locator('.project-repo')).toHaveCount(3);
+      await expect(sec.locator('.project-app-heading')).toHaveCount(0);
+
+      // It's never overwritten: the menu now offers to edit it instead
+      await win.locator('#project-switcher').click();
+      await expect(win.locator('#project-menu .project-menu-item.action', { hasText: 'Define apps' })).toHaveCount(0);
+      await expect(win.locator('#project-menu .project-menu-item.action', { hasText: 'Edit apps' })).toHaveCount(1);
+    } finally {
+      await app.close();
+    }
+  });
+
   test('Projects → Re-import picks up portfolio changes', async () => {
     const { app, win } = await launchApp();
     try {

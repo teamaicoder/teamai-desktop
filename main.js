@@ -9,7 +9,7 @@ const {
   loadPrefs, savePrefs, normalizeWorkbenchUrl,
   chromeUserAgent, windowOpenTarget,
   FIREFOX_SIGN_IN_URLS, signInRequestHeaders,
-  importProjects, addFolderProject,
+  importProjects, addFolderProject, loadProjectApps, createAppsFile,
   parseOpenRequest,
   HOME_SECTIONS, parseRenderedPage, fillProjectCommand, outputTail,
   isAppUrl, parseAppUrl, claudeCommand, actionFollowup, lastLine, addInAppMarker, stripInAppMarker,
@@ -306,6 +306,43 @@ ipcMain.handle('projects:add-folder', async (event, { existing, dir } = {}) => {
   const result = addFolderProject(existing, dir);
   console.log(`[main] projects:add-folder ${result.project.slug} from ${dir}`);
   return result;
+});
+
+// A project's apps (teamaicoder.json in its folder, else one per repo). The
+// project is looked up in prefs on disk by slug, so the renderer can't point
+// this at an arbitrary folder.
+ipcMain.handle('projects:apps', (event, { slug } = {}) => {
+  const project = loadPrefs(prefsPath).projects.find(p => p.slug === slug);
+  const result = project ? loadProjectApps(project) : null;
+  watchAppsFile(result && result.file);
+  return result;
+});
+
+// Watch the active project's teamaicoder.json (polled, so it also sees the file
+// being created or deleted) and tell the renderer when it changes, whether it
+// was edited in the app or elsewhere.
+let watchedAppsFile = null;
+function onAppsFileChange() { sendToWindows('projects:apps-changed', {}); }
+app.on('will-quit', () => watchAppsFile(null));
+function watchAppsFile(file) {
+  if (file === watchedAppsFile) return;
+  if (watchedAppsFile) fs.unwatchFile(watchedAppsFile, onAppsFileChange);
+  watchedAppsFile = file || null;
+  if (watchedAppsFile) fs.watchFile(watchedAppsFile, { interval: IS_TEST ? 300 : 2000 }, onAppsFileChange);
+}
+
+// Write a starting teamaicoder.json (the default apps) in the project folder.
+// Never overwrites one that exists.
+ipcMain.handle('projects:create-apps-file', (event, { slug } = {}) => {
+  const project = loadPrefs(prefsPath).projects.find(p => p.slug === slug);
+  if (!project) return { error: `Unknown project "${String(slug).slice(0, 80)}".` };
+  try {
+    const file = createAppsFile(project);
+    console.log(`[main] projects:create-apps-file ${file}`);
+    return { file, ...loadProjectApps(project) };
+  } catch (e) {
+    return { error: e.code === 'EEXIST' ? 'This project already has a teamaicoder.json.' : e.message };
+  }
 });
 
 // ── Section home: status board refresh ────────────────────────────────────────
