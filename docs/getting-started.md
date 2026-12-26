@@ -65,6 +65,26 @@ repos:
 4. To add a single repo or folder that isn't in the portfolio, use **Projects → Add Project Folder…**. Its title comes from the `project:` (or `product:`) field in the folder's `RELEASE.md` or `PRODUCT.md` frontmatter when there is one, so the switcher shows the folder name beside the title (for example `My App · my-app`) whenever they differ. A note beside the switcher confirms the project was added, or updated if a project with that name was already there.
 5. **Projects → Re-import Projects** picks up changes to the portfolio. If a project's folder is wrong, open the right one and choose **Use current folder as project folder** from the switcher; re-imports keep it.
 
+### Apps
+
+An **app** is the part of a project you work on and ship as one: a web front end, an API, a marketing site. It's a named list of folders, and each folder can be a whole repo or a sub-folder of one, so a slice of a monorepo and a standalone repo work the same way.
+
+Until you declare apps, each of the project's repos is one app. To declare them, choose **Define apps (create teamaicoder.json)…** from the project switcher. That writes `teamaicoder.json` in the project's folder, with one app per repo, and opens it for editing:
+
+```json
+{
+  "apps": [
+    { "name": "Website", "paths": ["monorepo/packages/site", "website-content"] },
+    { "name": "API", "paths": ["monorepo/services/api"] }
+  ]
+}
+```
+
+- `paths` are relative to the project's folder. `~/…` and absolute paths work too, for a folder that lives elsewhere.
+- The Build sidebar lists the apps under the project. An app with one folder is one row; an app with several gets a heading with its folders beneath it. A folder that doesn't exist is greyed out.
+- Changes to the file show in the sidebar within a couple of seconds, whether you edit it in the app or elsewhere. If the file can't be read (invalid JSON, or no valid apps), the sidebar says why and falls back to one app per repo.
+- The app never overwrites `teamaicoder.json`. Once it exists, the switcher offers **Edit apps (teamaicoder.json)** instead. Commit it with the project so everyone working on it sees the same apps.
+
 ## 4. Tabs
 
 The **+** at the end of a section's tab strip opens:

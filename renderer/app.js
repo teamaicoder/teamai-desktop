@@ -88,6 +88,7 @@ const state = {
     projects: [], activeProject: null, portfolioDir: null, workspaceRoot: null,
     sectionHome: {},
   },
+  projectApps: null,
   gitBranches: {}, // path → branch name
   gitScanGen: 0,
 };
@@ -3011,6 +3012,11 @@ function openProjectMenu() {
   if (state.prefs.portfolioDir) actions.push(['Re-import projects', () => runProjectImport({})]);
   actions.push(['Add project folder…', () => runAddProjectFolder()]);
   if (activeProject() && state.currentDir) actions.push(['Use current folder as project folder', pinProjectRoot]);
+  if (activeProject()?.root && state.projectApps) {
+    actions.push(state.projectApps.source === 'file' || state.projectApps.errors.length
+      ? ['Edit apps (teamaicoder.json)', openAppsFile]
+      : ['Define apps (create teamaicoder.json)…', createAppsFile]);
+  }
   for (const [label, fn] of actions) {
     const item = document.createElement('button');
     item.className = 'project-menu-item action';
@@ -3030,9 +3036,11 @@ async function selectProject(slug) {
   if (!p || !p.root) return;
   state.prefs.activeProject = slug;
   state.rootDir = p.root;
+  state.projectApps = null;
   await navigateTo(p.root);   // saves prefs
   for (const sec of Object.values(SECTIONS)) sec.setRoot(p.root);
   renderProjectSwitcher();
+  await refreshProjectApps();
   for (const sec of Object.values(SECTIONS)) {
     const home = sec.s.tabs.find(t => t.type === 'home');
     if (home) showHome(sec, home);
@@ -3061,7 +3069,7 @@ async function runProjectImport({ pick = false, portfolioDir, workspaceRoot } = 
   if (!activeProject()) state.prefs.activeProject = null;
   await savePrefs();
   renderProjectSwitcher();
-  renderStarredSection();
+  await refreshProjectApps();
 }
 
 // Add one folder as a project (Projects → Add Project Folder…). `dir` skips
@@ -3098,7 +3106,52 @@ function showProjectNote(message) {
   projectNoteTimer = setTimeout(() => { note.hidden = true; }, PROJECT_NOTE_MS);
 }
 
-// The active project's folder and repos, at the top of the Build sidebar
+// ── Apps ──────────────────────────────────────────────────────────────────
+// An app is a named list of repo/folder paths (a whole repo or a monorepo
+// sub-folder), declared in teamaicoder.json in the project folder. Without the
+// file each repo is one app. Main reads and watches the file; state.projectApps
+// is { source: 'file' | 'default', file, apps: [{ name, paths: [{ spec, path, exists }], repo? }], errors }.
+
+async function refreshProjectApps() {
+  const p = activeProject();
+  const apps = p && p.root ? await window.api.projectsApps({ slug: p.slug }) : null;
+  if (activeProject() !== p) return;   // switched project while this was loading
+  state.projectApps = apps;
+  renderStarredSection();
+}
+
+async function openAppsFile() {
+  const file = state.projectApps?.file;
+  if (!file) return;
+  document.querySelector('.nav-tab[data-section="build"]').click();
+  await openFileTab({ path: file, name: window.api.basename(file) });
+}
+
+// Write a starting teamaicoder.json (one app per repo) and open it to edit
+async function createAppsFile() {
+  const p = activeProject();
+  if (!p) return;
+  const result = await window.api.projectsCreateAppsFile({ slug: p.slug });
+  if (!result || result.error) { showProjectNote(result?.error || 'Could not create teamaicoder.json'); return; }
+  state.projectApps = result;
+  renderStarredSection();
+  showProjectNote('Created teamaicoder.json: one app per repo, ready to edit');
+  await openAppsFile();
+}
+
+function projectRow({ name, path, title, isRoot, missing, nested, app }) {
+  const row = document.createElement('div');
+  row.className = `starred-row project-repo${missing ? ' missing' : ''}${nested ? ' nested' : ''}${!missing && state.currentDir === path ? ' active' : ''}`;
+  if (app) row.dataset.app = app;
+  row.title = title;
+  row.innerHTML = `<span class="project-repo-icon">${isRoot ? IC.folderOpen : IC.folder}</span>
+    <span class="starred-row-name">${esc(name)}</span>`;
+  if (!missing) row.onclick = () => { state.rootDir = activeProject().root; navigateTo(path); };
+  return row;
+}
+
+// The active project's folder and apps, at the top of the Build sidebar. An
+// app with one path is one row; an app with several is a heading over them.
 function renderProjectRepos(container) {
   const p = activeProject();
   if (!p) return;
@@ -3106,18 +3159,38 @@ function renderProjectRepos(container) {
   label.className = 'starred-label';
   label.textContent = `Project · ${p.title}`;
   container.appendChild(label);
+  container.appendChild(projectRow({ name: window.api.basename(p.root), path: p.root, title: p.root, isRoot: true }));
 
-  const rows = [{ name: window.api.basename(p.root), path: p.root, isRoot: true }]
-    .concat(p.repos.map(r => ({ name: r.repo.split('/')[1], path: r.path, repo: r.repo })));
-  for (const r of rows) {
-    if (!r.isRoot && r.path === p.root) continue;
-    const row = document.createElement('div');
-    row.className = `starred-row project-repo${r.path ? '' : ' missing'}${r.path && state.currentDir === r.path ? ' active' : ''}`;
-    row.title = r.path || `Not checked out in your workspace folder: ${r.repo}`;
-    row.innerHTML = `<span class="project-repo-icon">${r.isRoot ? IC.folderOpen : IC.folder}</span>
-      <span class="starred-row-name">${esc(r.name)}</span>`;
-    if (r.path) row.onclick = () => { state.rootDir = p.root; navigateTo(r.path); };
-    container.appendChild(row);
+  const info = state.projectApps;
+  for (const msg of info?.errors || []) {
+    const err = document.createElement('div');
+    err.className = 'project-apps-error';
+    err.textContent = msg;
+    err.title = `${msg} Showing one app per repo until it's fixed. Projects menu → Edit apps.`;
+    container.appendChild(err);
+  }
+  const apps = info ? info.apps : p.repos.map(r => ({ name: r.repo.split('/')[1], repo: r.repo, paths: r.path ? [{ spec: r.path, path: r.path, exists: true }] : [] }));
+  for (const a of apps) {
+    if (!a.paths.length) {
+      container.appendChild(projectRow({ name: a.name, app: a.name, missing: true, title: `Not checked out in your workspace folder: ${a.repo || a.name}` }));
+      continue;
+    }
+    if (a.paths.length === 1) {
+      const only = a.paths[0];
+      if (info?.source !== 'file' && only.path === p.root) continue;   // a one-repo project: the folder row already opens it
+      container.appendChild(projectRow({ name: a.name, app: a.name, path: only.path, missing: !only.exists,
+        title: only.exists ? only.path : `Folder not found: ${only.spec}` }));
+      continue;
+    }
+    const head = document.createElement('div');
+    head.className = 'project-app-heading';
+    head.dataset.app = a.name;
+    head.textContent = a.name;
+    container.appendChild(head);
+    for (const ap of a.paths) {
+      container.appendChild(projectRow({ name: ap.spec === '.' ? window.api.basename(ap.path) : ap.spec, app: a.name, path: ap.path,
+        nested: true, missing: !ap.exists, title: ap.exists ? ap.path : `Folder not found: ${ap.spec}` }));
+    }
   }
   const div = document.createElement('div');
   div.className = 'starred-divider';
@@ -3132,7 +3205,9 @@ function initProjects() {
   });
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && projectMenu.open) closeProjectMenu(); });
   window.api.onProjectsCommand(({ type }) => (type === 'add-folder' ? runAddProjectFolder() : runProjectImport({ pick: type === 'import' })));
+  window.api.onProjectsAppsChanged(() => refreshProjectApps());
   renderProjectSwitcher();
+  refreshProjectApps();
 }
 
 // ── Top-level navigation ──────────────────────────────────────────────────

@@ -9,7 +9,8 @@ This is the direction, not a promise of dates.
 - [x] Lifecycle sections with per-section folders and tabs
 - [x] Integrated terminals, embedded browser tabs, markdown and code editors
 - [ ] Signed and notarised builds, installable into `/Applications`
-- [ ] A per-workspace project file (`project.json`) so a project's folders, apps and tab layout open together
+- [x] Apps: a named list of repo or folder paths per project, declared in `teamaicoder.json`
+- [ ] The rest of the project file (`teamaicoder.json`): section folders and tab layout, so a project opens as you left it
 - [ ] GitHub sign-in, and an Issue Tracking view built on GitHub Projects
 
 ## Next: remote agents and one API

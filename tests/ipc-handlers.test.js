@@ -12,6 +12,7 @@ const {
   parseFrontmatter, normalizeRepo, readPortfolio, originUrl, scanWorkspace,
   projectRoot, resolveProjects, mergeProjects, importProjects,
   projectFromFolder, addFolderProject,
+  APPS_FILE, parseAppsFile, resolveAppPath, appPathSpec, defaultApps, resolveApps, loadProjectApps, createAppsFile,
   previewOpenUrl, parseOpenRequest,
   normalizePageUrl, normalizeSectionHome, parseRenderedPage, shellQuote, fillProjectCommand, outputTail,
   PROMPT_MAX_CHARS, ACTION_PAYLOAD_MAX_BYTES,
@@ -843,6 +844,151 @@ describe('projectFromFolder / addFolderProject', () => {
     expect(project.slug).toBe('solo');
     expect(projects.map(p => p.slug)).toEqual(['alpha', 'solo']);
     expect(projects[1].source).toBe('folder');
+  });
+});
+
+describe('apps: parseAppsFile', () => {
+  test('reads named apps with their paths', () => {
+    const text = JSON.stringify({ apps: [{ name: 'Web', paths: ['web'] }, { name: 'API', paths: ['services/api', '../shared'] }], other: 1 });
+    expect(parseAppsFile(text)).toEqual({
+      apps: [{ name: 'Web', paths: ['web'] }, { name: 'API', paths: ['services/api', '../shared'] }],
+      errors: [],
+    });
+  });
+
+  test('refuses text that is not an object with an apps list', () => {
+    expect(parseAppsFile('{nope').errors[0]).toMatch(/not valid JSON/);
+    expect(parseAppsFile('[]').errors[0]).toMatch(/must be a JSON object/);
+    expect(parseAppsFile('{}').errors[0]).toMatch(/no "apps" list/);
+    expect(parseAppsFile('{"apps": {}}').errors[0]).toMatch(/must be a list/);
+    for (const t of ['{nope', '[]', '{}', '{"apps": {}}']) expect(parseAppsFile(t).apps).toEqual([]);
+  });
+
+  test('drops invalid apps with a reason and keeps the rest', () => {
+    const text = JSON.stringify({ apps: [
+      'web',
+      { paths: ['x'] },
+      { name: 'A'.repeat(81), paths: ['x'] },
+      { name: 'Web', paths: [] },
+      { name: ' Web ', paths: ['web', 'web', 3, ''] },
+      { name: 'web', paths: ['other'] },
+    ] });
+    const { apps, errors } = parseAppsFile(text);
+    expect(apps).toEqual([{ name: 'Web', paths: ['web'] }]);
+    expect(errors).toEqual([
+      'App 1 is not an object.',
+      'App 2 has no "name".',
+      'App 3: "name" is longer than 80 characters.',
+      'App "Web" has no "paths" list.',
+      'App "Web" has a path that isn\'t a non-empty string.',
+      'App "Web" has a path that isn\'t a non-empty string.',
+      'App "web" is declared twice.',
+    ]);
+  });
+});
+
+describe('apps: paths', () => {
+  const root = path.join(path.sep, 'w', 'proj');
+  test('resolveAppPath: relative to the project folder, ~ and absolute', () => {
+    expect(resolveAppPath('web', root)).toBe(path.join(root, 'web'));
+    expect(resolveAppPath('.', root)).toBe(root);
+    expect(resolveAppPath('../shared', root)).toBe(path.join(path.sep, 'w', 'shared'));
+    expect(resolveAppPath('~/code/x', root, '/home/me')).toBe(path.join('/home/me', 'code', 'x'));
+    expect(resolveAppPath('~', root, '/home/me')).toBe('/home/me');
+    expect(resolveAppPath('/abs/x', root)).toBe('/abs/x');
+  });
+
+  test('appPathSpec: relative inside or beside the folder, absolute further away', () => {
+    expect(appPathSpec(root, root)).toBe('.');
+    expect(appPathSpec(path.join(root, 'a', 'b'), root)).toBe('a/b');
+    expect(appPathSpec(path.join(path.sep, 'w', 'shared'), root)).toBe('../shared');
+    expect(appPathSpec(path.join(path.sep, 'elsewhere', 'x'), root)).toBe(path.join(path.sep, 'elsewhere', 'x'));
+  });
+});
+
+describe('apps: defaults, load and create', () => {
+  let tmp;
+  beforeEach(() => { tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'apps-')); });
+  afterEach(() => fs.rmSync(tmp, { recursive: true, force: true }));
+
+  const project = () => {
+    fs.mkdirSync(path.join(tmp, 'web-app'));
+    return { slug: 'p', root: tmp, repos: [
+      { repo: 'example-org/web-app', path: path.join(tmp, 'web-app') },
+      { repo: 'example-org/docs', path: null },
+    ] };
+  };
+
+  test('defaultApps: one app per repo; a folder with no repos is one app', () => {
+    expect(defaultApps(project())).toEqual([
+      { name: 'web-app', paths: ['web-app'] },
+      { name: 'docs', paths: [], repo: 'example-org/docs' },
+    ]);
+    expect(defaultApps({ root: tmp, repos: [] })).toEqual([{ name: path.basename(tmp), paths: ['.'] }]);
+  });
+
+  test('resolveApps marks paths that are not folders', () => {
+    fs.writeFileSync(path.join(tmp, 'file.txt'), 'x');
+    fs.mkdirSync(path.join(tmp, 'web'));
+    expect(resolveApps([{ name: 'A', paths: ['web', 'file.txt', 'gone'] }], tmp)[0].paths).toEqual([
+      { spec: 'web', path: path.join(tmp, 'web'), exists: true },
+      { spec: 'file.txt', path: path.join(tmp, 'file.txt'), exists: false },
+      { spec: 'gone', path: path.join(tmp, 'gone'), exists: false },
+    ]);
+  });
+
+  test('loadProjectApps: the default with no file', () => {
+    const r = loadProjectApps(project());
+    expect(r).toMatchObject({ source: 'default', file: path.join(tmp, APPS_FILE), errors: [] });
+    expect(r.apps.map(a => a.name)).toEqual(['web-app', 'docs']);
+    expect(loadProjectApps({ slug: 'x', root: null, repos: [] })).toEqual({ source: 'default', file: null, apps: [], errors: [] });
+  });
+
+  test('loadProjectApps: apps from teamaicoder.json, a monorepo slice beside a whole repo', () => {
+    const p = project();
+    fs.mkdirSync(path.join(tmp, 'mono', 'packages', 'site'), { recursive: true });
+    fs.writeFileSync(path.join(tmp, APPS_FILE), JSON.stringify({ apps: [
+      { name: 'Site', paths: ['mono/packages/site', 'web-app'] },
+      { name: 'Bad', paths: [7] },
+    ] }));
+    const r = loadProjectApps(p);
+    expect(r.source).toBe('file');
+    expect(r.apps).toEqual([{ name: 'Site', paths: [
+      { spec: 'mono/packages/site', path: path.join(tmp, 'mono', 'packages', 'site'), exists: true },
+      { spec: 'web-app', path: path.join(tmp, 'web-app'), exists: true },
+    ] }]);
+    expect(r.errors).toEqual(['App "Bad" has a path that isn\'t a non-empty string.']);
+  });
+
+  test('loadProjectApps: a file with no usable apps falls back to the default, with the reason', () => {
+    const p = project();
+    fs.writeFileSync(path.join(tmp, APPS_FILE), '{"apps": [');
+    const r = loadProjectApps(p);
+    expect(r.source).toBe('default');
+    expect(r.apps.map(a => a.name)).toEqual(['web-app', 'docs']);
+    expect(r.errors[0]).toMatch(/not valid JSON/);
+    fs.writeFileSync(path.join(tmp, APPS_FILE), '{"apps": []}');
+    expect(loadProjectApps(p).errors).toEqual([`${APPS_FILE} declares no apps.`]);
+  });
+
+  test('loadProjectApps: refuses an oversized file', () => {
+    const p = project();
+    fs.writeFileSync(path.join(tmp, APPS_FILE), ' '.repeat(300 * 1024));
+    const r = loadProjectApps(p);
+    expect(r.source).toBe('default');
+    expect(r.errors[0]).toMatch(/larger than 256 KB/);
+  });
+
+  test('createAppsFile writes the default apps that have a folder, and never overwrites', () => {
+    const p = project();
+    const file = createAppsFile(p);
+    expect(file).toBe(path.join(tmp, APPS_FILE));
+    expect(JSON.parse(fs.readFileSync(file, 'utf8'))).toEqual({ apps: [{ name: 'web-app', paths: ['web-app'] }] });
+    expect(loadProjectApps(p).source).toBe('file');
+    fs.writeFileSync(file, '{"apps": [{"name": "Mine", "paths": ["."]}]}');
+    expect(() => createAppsFile(p)).toThrow(expect.objectContaining({ code: 'EEXIST' }));
+    expect(fs.readFileSync(file, 'utf8')).toContain('Mine');
+    expect(() => createAppsFile({ slug: 'x', root: null })).toThrow(/no folder/);
   });
 });
 
