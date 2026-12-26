@@ -5,6 +5,7 @@ const path = require('path');
 const os = require('os');
 const { pathToFileURL } = require('url');
 const { normalizeSession } = require('../renderer/session');
+const { normalizeBoardUrl } = require('../renderer/boards');
 const { exec } = require('child_process');
 
 // ── File system ───────────────────────────────────────────────────────────────
@@ -72,6 +73,8 @@ const PREFS_DEFAULT = () => ({
   session: normalizeSession(null),
   restoreClaude: true,
   sectionHome: {},
+  issueBoards: {},
+  issuesApp: {},
 });
 
 // The Workbench tab's URL: an http(s) URL, or null when unset or invalid
@@ -110,6 +113,8 @@ function loadPrefs(prefsPath) {
       session: normalizeSession(data.session),
       restoreClaude: data.restoreClaude !== false,
       sectionHome: normalizeSectionHome(data.sectionHome),
+      issueBoards: normalizeIssueBoards(data.issueBoards),
+      issuesApp: normalizeIssuesApp(data.issuesApp),
     };
   } catch {
     return PREFS_DEFAULT();
@@ -543,6 +548,40 @@ function createAppsFile(project) {
   return file;
 }
 
+// ── Issue Tracking (a GitHub Project board per app) ──────────────────────────
+//
+// prefs.issueBoards[<project slug>][<app name>] = board URL (a GitHub Project,
+// or any http(s) page the app's issues are tracked in). The board opens in a
+// preview view, so it uses the sign-in shared by every browser tab.
+// prefs.issuesApp[<project slug>] = the app last shown in Issue Tracking.
+
+const KEY_MAX = 200;
+
+const isPlainObject = v => !!v && typeof v === 'object' && !Array.isArray(v);
+const validKey = k => typeof k === 'string' && k.length > 0 && k.length <= KEY_MAX;
+
+function normalizeIssueBoards(value) {
+  const out = {};
+  if (!isPlainObject(value)) return out;
+  for (const [slug, apps] of Object.entries(value)) {
+    if (!validKey(slug) || !isPlainObject(apps)) continue;
+    const boards = {};
+    for (const [app, url] of Object.entries(apps)) {
+      const u = validKey(app) && normalizeBoardUrl(url);
+      if (u) boards[app] = u;
+    }
+    if (Object.keys(boards).length) out[slug] = boards;
+  }
+  return out;
+}
+
+function normalizeIssuesApp(value) {
+  const out = {};
+  if (!isPlainObject(value)) return out;
+  for (const [slug, app] of Object.entries(value)) if (validKey(slug) && validKey(app)) out[slug] = app;
+  return out;
+}
+
 // ── Section home (a status board pinned first in a section) ──────────────────
 //
 // prefs.sectionHome[<section>] = { refresh, page, projectRefresh, actionCommand }
@@ -830,6 +869,7 @@ module.exports = {
   parseFrontmatter, normalizeRepo, readPortfolio, originUrl, scanWorkspace,
   projectRoot, resolveProjects, mergeProjects, importProjects,
   projectFromFolder, addFolderProject,
+  normalizeIssueBoards, normalizeIssuesApp,
   APPS_FILE, parseAppsFile, resolveAppPath, appPathSpec, defaultApps, resolveApps, loadProjectApps, createAppsFile,
   previewOpenUrl, parseOpenRequest,
   HOME_SECTIONS, normalizePageUrl, normalizeSectionHome, parseRenderedPage, shellQuote, fillProjectCommand, outputTail,

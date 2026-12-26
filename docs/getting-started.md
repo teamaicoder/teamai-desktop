@@ -31,8 +31,9 @@ The bar across the top holds the stages of a project's life:
 | Test | the code repo or `tests/` | Test runs, CI pages |
 | Deploy | `deploy/`, infra repo | Deploy scripts, hosting dashboards |
 | Operate | `runbooks/` | Runbooks, monitoring dashboards, incident notes |
+| Issues | none | Each app's GitHub Project board (see [Issue Tracking](#5-issue-tracking)) |
 
-Each section has its own folder, file tree and tabs. None of the folders above is required. A section shows whatever folder you point it at.
+Each section except Issues has its own folder, file tree and tabs. None of the folders above is required. A section shows whatever folder you point it at.
 
 ## 3. Point each section at a folder
 
@@ -200,7 +201,17 @@ printf '%s\n' "$payload" >> ~/status/answers.jsonl
 echo "Recorded the answer to $q"
 ```
 
-## 5. The Workbench tab
+## 5. Issue Tracking
+
+The **Issues** tab shows the GitHub Project board where an app's issues are tracked, for the active project.
+
+1. Choose a project from the switcher, then open **Issues**. The picker at the left of its toolbar lists the project's [apps](#apps); an app with no board says **(no board)**.
+2. Choose **Set board…** and paste the board's address, for example `https://github.com/orgs/your-org/projects/1` or `https://github.com/users/you/projects/1`. Any web address works, but the dialog says so when it isn't a GitHub Project. Leave it empty to remove the board.
+3. The board opens in the tab with the sign-in shared by every browser tab, so if you're signed in to GitHub in a browser tab, you're signed in here. If not, sign in on the board itself, once.
+
+Each app keeps its own board, and the app you last looked at is remembered per project. The toolbar has back, forward, reload, **Open in browser** and **Change board…**; a link that opens a new tab (an issue, say) opens as a browser tab in Build. Boards are saved in your preferences, not in the project, so each person sets their own. TeamAICoder doesn't hold a GitHub token for this: the page is GitHub's own, using your browser sign-in.
+
+## 6. The Workbench tab
 
 If you run the Workbench dashboard (the server side of TeamAICoder), point the app at it: **Workbench → Set Workbench URL…** in the menu bar. A **Workbench** tab appears at the end of the top bar and shows the dashboard.
 
@@ -208,17 +219,18 @@ If you run the Workbench dashboard (the server side of TeamAICoder), point the a
 - Links to other sites open in your normal browser.
 - Leave the URL empty to hide the tab again.
 
-## 6. A suggested first workspace
+## 7. A suggested first workspace
 
 For a project in `~/code/my-app`:
 
-- **Plan & Track** → `~/code/my-app/docs`, plus a browser tab on the repo's GitHub Projects board
+- **Plan & Track** → `~/code/my-app/docs`
+- **Issues** → the app's GitHub Project board
 - **Build** → `~/code/my-app`, with one terminal running your coding agent and one for `npm test`
 - **Deploy** → `~/code/my-app/deploy`, plus a browser tab on your hosting dashboard
 
 ## Where settings are stored
 
-Preferences (section folders, starred folders, the last open folder, imported projects, the open tabs) are saved to:
+Preferences (section folders, starred folders, the last open folder, imported projects, Issues boards, the open tabs) are saved to:
 
 ```
 ~/Library/Application Support/TeamAICoder/teamaicoder-preferences.json
