@@ -96,6 +96,9 @@ The app follows Electron's standard two-process model with strict context isolat
 *Unit tests* (`tests/ipc-handlers.test.js`)
 - Run with `npm test`. Jest, no Electron. Imports `main/handlers.js` directly; injects mock `nodePty`/`ptys`. No file system mocking — uses `os.tmpdir()` for real I/O.
 
+*Leak scan* (`scripts/leak-scan.js`, tests in `tests/leak-scan.test.js`)
+- `npm run scan:leaks`; the `security` CI job runs it on every PR (ubuntu-latest, no secrets). Pattern rules (`RULES`): tailnet host/IP, home paths (placeholder names allowed), AWS account IDs in ARNs/ECR hosts, AWS keys, Apple team IDs, GitHub tokens, API keys, private keys; plus private planning files. `LEAK_SCAN_DENY_FILE` adds exact strings from a list kept outside the repo (matches are reported as `(hidden)`). A line ending in `leak-scan:allow` is exempt; the unit tests use it for their samples, and one test scans the whole repo.
+
 *UI tests* (`tests/ui/`)
 - Run with `npm run test:ui`. Uses Playwright's `@playwright/test` + `_electron` launcher to drive the real Electron app.
 - The app runs with `NODE_ENV=test`, which disables the visible window (`show: false`), electron-reload, DevTools, and the single-instance lock. Playwright connects via CDP so no window ever appears on screen — tests can run without stealing focus.
