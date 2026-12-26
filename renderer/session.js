@@ -18,7 +18,7 @@
 (function (root) {
   const VERSION = 1;
   const SECTION_IDS = ['build', 'ideas', 'design', 'plan', 'test', 'deploy', 'operate'];
-  const TOP_SECTIONS = SECTION_IDS.concat(['workbench']);
+  const TOP_SECTIONS = SECTION_IDS.concat(['issues', 'workbench']);
 
   const str = v => (typeof v === 'string' && v.trim() ? v : null);
 

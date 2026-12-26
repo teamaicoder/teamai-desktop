@@ -86,7 +86,7 @@ const state = {
   prefs: {
     starredFolders: [], lastOpenFolder: null, sectionFolders: {}, workbenchUrl: null, splitRatio: 0.4,
     projects: [], activeProject: null, portfolioDir: null, workspaceRoot: null,
-    sectionHome: {},
+    sectionHome: {}, issueBoards: {}, issuesApp: {},
   },
   projectApps: null,
   gitBranches: {}, // path → branch name
@@ -2728,6 +2728,7 @@ async function init() {
   // (Build tabs or any section's tabs — each owner has its own tab bar and opener)
   window.api.onBrowserEvent(event => {
     const { id: viewId, type, url, title } = event;
+    if (viewId && viewId === issues.viewId) { onIssuesBrowserEvent(event); return; }
     const owner = findViewOwner(viewId);
     if (!owner) return;
     const { tab } = owner;
@@ -2746,6 +2747,7 @@ async function init() {
 
   // Reposition browser views on window resize (Build section + all FBS sections)
   window.addEventListener('resize', () => {
+    positionIssues();
     const active = state.tabs.find(t => t.id === state.activeTabId);
     if (active?.viewId) positionBrowserView(active);
     for (const sec of Object.values(SECTIONS)) {
@@ -2777,6 +2779,7 @@ async function init() {
   updatePanelVisibility();
   initWorkbench();
   initProjects();
+  initIssues();
   initSectionHome();
   window.api.onPreviewOpen(req => openFromTerminal(req).catch(err => console.error('[app] preview:open failed:', err)));
   await restoreSession();
@@ -2962,6 +2965,7 @@ function renderProjectSwitcher() {
 function hideNativeViews() {
   for (const t of state.tabs) if (t.viewId) window.api.browserHide(t.viewId);
   for (const sec of Object.values(SECTIONS)) for (const t of sec.s.tabs) if (t.viewId) window.api.browserHide(t.viewId);
+  if (issues.viewId) window.api.browserHide(issues.viewId);
   window.api.workbenchHide();
 }
 
@@ -2976,6 +2980,7 @@ function restoreNativeViews() {
     if (active?.viewId) sec._positionBrowserView(active);
   }
   positionWorkbench();
+  positionIssues();
 }
 
 function closeProjectMenu() {
@@ -3118,6 +3123,7 @@ async function refreshProjectApps() {
   if (activeProject() !== p) return;   // switched project while this was loading
   state.projectApps = apps;
   renderStarredSection();
+  renderIssues();
 }
 
 async function openAppsFile() {
@@ -3197,6 +3203,212 @@ function renderProjectRepos(container) {
   container.appendChild(div);
 }
 
+// ── Issue Tracking ────────────────────────────────────────────────────────
+// The Issues section shows the GitHub Project board of one of the active
+// project's apps. Each app's board address is kept in
+// prefs.issueBoards[<slug>][<app>], and the app last shown in
+// prefs.issuesApp[<slug>]. The board is a preview view, so it uses the GitHub
+// sign-in shared by every browser tab; nothing here holds a GitHub token.
+const issues = { viewId: null, creating: null, loadedUrl: null, dialogOpen: false };
+
+function isIssuesActive() {
+  return document.getElementById('section-issues').classList.contains('active');
+}
+
+// The active project's apps, in the order the Build sidebar lists them
+function issueAppNames() {
+  const p = activeProject();
+  if (!p) return [];
+  const apps = state.projectApps ? state.projectApps.apps : p.repos.map(r => ({ name: r.repo.split('/')[1] }));
+  return apps.map(a => a.name);
+}
+
+function currentIssuesApp() {
+  const p = activeProject();
+  const names = issueAppNames();
+  if (!p || !names.length) return null;
+  const saved = state.prefs.issuesApp?.[p.slug];
+  return names.includes(saved) ? saved : names[0];
+}
+
+function boardUrlFor(app) {
+  const p = activeProject();
+  return (p && app && state.prefs.issueBoards?.[p.slug]?.[app]) || null;
+}
+
+function positionIssues() {
+  if (!issues.viewId) return;
+  const url = boardUrlFor(currentIssuesApp());
+  if (!isIssuesActive() || !url || issues.dialogOpen || projectMenu.open) {
+    window.api.browserHide(issues.viewId);
+    return;
+  }
+  const r = document.getElementById('issues-host').getBoundingClientRect();
+  window.api.browserShow(issues.viewId, { x: r.x, y: r.y, width: r.width, height: r.height });
+}
+
+function showIssuesEmpty(title, detail, action) {
+  const box = document.getElementById('issues-empty');
+  document.getElementById('issues-empty-title').textContent = title;
+  document.getElementById('issues-empty-detail').textContent = detail;
+  const btn = document.getElementById('issues-empty-action');
+  btn.hidden = !action;
+  if (action) { btn.textContent = action.label; btn.onclick = action.onClick; }
+  box.hidden = false;
+}
+
+async function ensureIssuesView() {
+  if (issues.viewId) return issues.viewId;
+  if (!issues.creating) issues.creating = window.api.browserCreate().then(id => { issues.viewId = id; return id; });
+  return issues.creating;
+}
+
+// Bring the section in line with the active project, its apps and the saved
+// boards: the app picker, the toolbar, the empty state or the board itself
+async function renderIssues() {
+  const p = activeProject();
+  const names = issueAppNames();
+  const app = currentIssuesApp();
+  const url = boardUrlFor(app);
+
+  const select = document.getElementById('issues-app');
+  select.hidden = !names.length;
+  select.innerHTML = '';
+  for (const name of names) {
+    const opt = document.createElement('option');
+    opt.value = name;
+    opt.textContent = boardUrlFor(name) ? name : `${name} (no board)`;
+    select.appendChild(opt);
+  }
+  if (app) select.value = app;
+  document.getElementById('issues-url').textContent = url || '';
+  document.getElementById('issues-reload').disabled = !url;
+  document.getElementById('issues-external').disabled = !url;
+  document.getElementById('issues-set').hidden = !app;
+  document.getElementById('issues-set').textContent = url ? 'Change board…' : 'Set board…';
+  if (!url) {
+    document.getElementById('issues-back').disabled = true;
+    document.getElementById('issues-forward').disabled = true;
+  }
+
+  if (!p) {
+    showIssuesEmpty('Choose a project',
+      'Issue Tracking shows the GitHub Project board for each app in the active project. Choose a project from the switcher in the top bar.');
+  } else if (!app) {
+    showIssuesEmpty('No apps in this project',
+      'This project has no repos or folders on this computer yet, so there is no app to track issues for.');
+  } else if (!url) {
+    showIssuesEmpty(`No board for ${app}`,
+      'Add the address of the GitHub Project where this app\'s issues are tracked. It opens with the same GitHub sign-in as your browser tabs, so sign in once in any browser tab.',
+      { label: 'Set board…', onClick: () => openBoardDialog(app) });
+  } else {
+    document.getElementById('issues-empty').hidden = true;
+    if (!isIssuesActive() && !issues.viewId) return;   // made on the first visit, not at launch
+    const id = await ensureIssuesView();
+    if (boardUrlFor(currentIssuesApp()) !== url) return;   // changed while the view was being made
+    if (url !== issues.loadedUrl) {
+      issues.loadedUrl = url;
+      window.api.browserNavigate(id, url).catch(err => console.warn('[app] issues board failed to load:', err?.message || err));
+    }
+  }
+  positionIssues();
+}
+
+function onIssuesBrowserEvent({ type, url, canGoBack, canGoForward }) {
+  if (type === 'navigate' && url) {
+    document.getElementById('issues-url').textContent = url;
+    document.getElementById('issues-back').disabled = !canGoBack;
+    document.getElementById('issues-forward').disabled = !canGoForward;
+  } else if (type === 'open-tab' && url) {
+    // A link asking for a new tab (an issue opened from the board): a browser tab in Build
+    document.querySelector('.nav-tab[data-section="build"]').click();
+    openBrowserTab(url);
+  }
+}
+
+async function saveIssueBoard(app, url) {
+  const p = activeProject();
+  if (!p || !app) return;
+  const boards = { ...(state.prefs.issueBoards || {}) };
+  const forProject = { ...(boards[p.slug] || {}) };
+  if (url) forProject[app] = url; else delete forProject[app];
+  if (Object.keys(forProject).length) boards[p.slug] = forProject; else delete boards[p.slug];
+  state.prefs.issueBoards = boards;
+  await savePrefs();
+}
+
+function openBoardDialog(app = currentIssuesApp()) {
+  const p = activeProject();
+  if (!p || !app || issues.dialogOpen) return;
+  issues.dialogOpen = true;
+  positionIssues();   // the native view would cover the dialog
+
+  const backdrop = document.createElement('div');
+  backdrop.className = 'workbench-dialog-backdrop';
+  backdrop.innerHTML = `
+    <form class="workbench-dialog board-dialog" id="board-dialog">
+      <h3></h3>
+      <p>The GitHub Project where this app's issues are tracked, for example
+        <code>https://github.com/orgs/your-org/projects/1</code> or <code>https://github.com/users/you/projects/1</code>.
+        Leave it empty to remove the board.</p>
+      <input type="text" id="board-url-input" placeholder="https://github.com/orgs/your-org/projects/1" spellcheck="false">
+      <p class="hint" id="board-url-hint" hidden>That isn't a GitHub Project address. It will still open here.</p>
+      <p class="invalid" id="board-url-invalid" hidden>Enter an http:// or https:// address.</p>
+      <div class="workbench-dialog-actions">
+        <button type="button" class="workbench-btn" id="board-dialog-cancel">Cancel</button>
+        <button type="submit" class="workbench-btn primary" id="board-dialog-save">Save</button>
+      </div>
+    </form>`;
+  backdrop.querySelector('h3').textContent = `Board for ${app}`;
+  document.body.appendChild(backdrop);
+  const input = backdrop.querySelector('#board-url-input');
+  const hint = backdrop.querySelector('#board-url-hint');
+  const invalid = backdrop.querySelector('#board-url-invalid');
+  const check = () => {
+    const url = window.TacBoards.normalizeBoardUrl(input.value);
+    hint.hidden = !url || window.TacBoards.isGitHubProjectUrl(url);
+    if (url || !input.value.trim()) invalid.hidden = true;
+  };
+  input.value = boardUrlFor(app) || '';
+  input.addEventListener('input', check);
+  check();
+  input.focus();
+  input.select();
+
+  const close = () => {
+    backdrop.remove();
+    issues.dialogOpen = false;
+    positionIssues();
+  };
+  backdrop.querySelector('#board-dialog-cancel').addEventListener('click', close);
+  backdrop.addEventListener('keydown', e => { if (e.key === 'Escape') close(); });
+  backdrop.querySelector('form').addEventListener('submit', async e => {
+    e.preventDefault();
+    const raw = input.value.trim();
+    const url = raw ? window.TacBoards.normalizeBoardUrl(raw) : null;
+    if (raw && !url) { invalid.hidden = false; return; }
+    await saveIssueBoard(app, url);
+    close();
+    renderIssues();
+  });
+}
+
+function initIssues() {
+  document.getElementById('issues-app').addEventListener('change', async e => {
+    const p = activeProject();
+    if (!p) return;
+    state.prefs.issuesApp = { ...(state.prefs.issuesApp || {}), [p.slug]: e.target.value };
+    await savePrefs();
+    renderIssues();
+  });
+  document.getElementById('issues-set').addEventListener('click', () => openBoardDialog());
+  document.getElementById('issues-reload').addEventListener('click', () => { if (issues.viewId) window.api.browserReload(issues.viewId); });
+  document.getElementById('issues-back').addEventListener('click', () => { if (issues.viewId) window.api.browserBack(issues.viewId); });
+  document.getElementById('issues-forward').addEventListener('click', () => { if (issues.viewId) window.api.browserForward(issues.viewId); });
+  document.getElementById('issues-external').addEventListener('click', () => { if (issues.viewId) window.api.browserOpenExternal(issues.viewId); });
+  renderIssues();
+}
+
 function initProjects() {
   const btn = document.getElementById('project-switcher');
   btn.addEventListener('click', openProjectMenu);
@@ -3239,12 +3451,14 @@ function initTopNav() {
         for (const t of state.tabs) { if (t.viewId) window.api.browserHide(t.viewId); }
       }
 
-      if (section === 'workbench') {
+      if (section === 'workbench' || section === 'issues') {
         for (const s of Object.values(SECTIONS)) {
           for (const t of s.s.tabs) { if (t.viewId) window.api.browserHide(t.viewId); }
         }
       }
       positionWorkbench();
+      if (section === 'issues') renderIssues();
+      else positionIssues();
 
       // All other sections: init on first visit, re-fit terminal / show browser on subsequent visits
       const sec = SECTIONS[section];

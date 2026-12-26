@@ -12,6 +12,7 @@ const {
   parseFrontmatter, normalizeRepo, readPortfolio, originUrl, scanWorkspace,
   projectRoot, resolveProjects, mergeProjects, importProjects,
   projectFromFolder, addFolderProject,
+  normalizeIssueBoards, normalizeIssuesApp,
   APPS_FILE, parseAppsFile, resolveAppPath, appPathSpec, defaultApps, resolveApps, loadProjectApps, createAppsFile,
   previewOpenUrl, parseOpenRequest,
   normalizePageUrl, normalizeSectionHome, parseRenderedPage, shellQuote, fillProjectCommand, outputTail,
@@ -26,6 +27,7 @@ const {
   claudeContinueKeys, applyPtyInfo, isClaudeCommand, parseLsofCwd,
 } = require('../renderer/session');
 const { normalizeOpenTarget, sendToApp } = require('../scripts/teamai-open.js');
+const { normalizeBoardUrl, isGitHubProjectUrl, BOARD_URL_MAX } = require('../renderer/boards');
 
 // ── Dependency smoke tests (catches the class of bug that broke the preload) ─
 // These run in Node — same require() resolution the main/preload processes use.
@@ -335,7 +337,7 @@ describe('windowOpenTarget', () => {
 // (and the default saved session)
 const NO_PROJECTS = {
   projects: [], activeProject: null, portfolioDir: null, workspaceRoot: null,
-  session: normalizeSession(null), restoreClaude: true, sectionHome: {},
+  session: normalizeSession(null), restoreClaude: true, sectionHome: {}, issueBoards: {}, issuesApp: {},
 };
 
 describe('loadPrefs', () => {
@@ -844,6 +846,65 @@ describe('projectFromFolder / addFolderProject', () => {
     expect(project.slug).toBe('solo');
     expect(projects.map(p => p.slug)).toEqual(['alpha', 'solo']);
     expect(projects[1].source).toBe('folder');
+  });
+});
+
+describe('issue boards', () => {
+  test('normalizeBoardUrl keeps http(s) addresses only', () => {
+    expect(normalizeBoardUrl(' https://github.com/orgs/example-org/projects/1 ')).toBe('https://github.com/orgs/example-org/projects/1');
+    expect(normalizeBoardUrl('http://127.0.0.1:8080/board')).toBe('http://127.0.0.1:8080/board');
+    for (const bad of ['', '   ', 'not a url', 'file:///etc/passwd', 'javascript:alert(1)', 'teamaicoder://action', 42, null]) {
+      expect(normalizeBoardUrl(bad)).toBeNull();
+    }
+    expect(normalizeBoardUrl(`https://example.com/${'a'.repeat(BOARD_URL_MAX)}`)).toBeNull();
+  });
+
+  test('isGitHubProjectUrl: org, user and repo projects', () => {
+    expect(isGitHubProjectUrl('https://github.com/orgs/example-org/projects/1')).toBe(true);
+    expect(isGitHubProjectUrl('https://github.com/orgs/example-org/projects/1/views/2?filterQuery=')).toBe(true);
+    expect(isGitHubProjectUrl('https://github.com/users/someone/projects/12')).toBe(true);
+    expect(isGitHubProjectUrl('https://github.com/example-org/example-repo/projects')).toBe(true);
+    expect(isGitHubProjectUrl('https://github.com/orgs/example-org/projects')).toBe(false);
+    expect(isGitHubProjectUrl('https://github.com/example-org/example-repo/issues')).toBe(false);
+    expect(isGitHubProjectUrl('https://github.example.com/orgs/x/projects/1')).toBe(false);
+    expect(isGitHubProjectUrl('http://github.com/orgs/x/projects/1')).toBe(false);
+  });
+
+  test('normalizeIssueBoards keeps valid boards per project and app', () => {
+    expect(normalizeIssueBoards({
+      alpha: { web: 'https://github.com/orgs/example-org/projects/1', api: 'file:///x', '': 'https://a.example/' },
+      beta: { cli: 'nope' },
+      gamma: 'https://github.com/',
+      '': { x: 'https://a.example/' },
+    })).toEqual({ alpha: { web: 'https://github.com/orgs/example-org/projects/1' } });
+    for (const v of [null, [], 'x', 3]) expect(normalizeIssueBoards(v)).toEqual({});
+  });
+
+  test('normalizeIssuesApp keeps one app name per project', () => {
+    expect(normalizeIssuesApp({ alpha: 'web', beta: 3, gamma: '', delta: 'x'.repeat(201) })).toEqual({ alpha: 'web' });
+    expect(normalizeIssuesApp(null)).toEqual({});
+  });
+
+  test('loadPrefs reads issue boards and the chosen app, and defaults them', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'prefs-issues-'));
+    try {
+      const file = path.join(dir, 'prefs.json');
+      expect(loadPrefs(file)).toMatchObject({ issueBoards: {}, issuesApp: {} });
+      fs.writeFileSync(file, JSON.stringify({
+        issueBoards: { alpha: { web: 'https://github.com/orgs/example-org/projects/1', bad: 'ftp://x' } },
+        issuesApp: { alpha: 'web' },
+      }));
+      expect(loadPrefs(file)).toMatchObject({
+        issueBoards: { alpha: { web: 'https://github.com/orgs/example-org/projects/1' } },
+        issuesApp: { alpha: 'web' },
+      });
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('a saved session can reopen on the Issues section', () => {
+    expect(normalizeSession({ version: 1, activeSection: 'issues', sections: {} }).activeSection).toBe('issues');
   });
 });
 

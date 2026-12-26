@@ -66,7 +66,7 @@ test.describe('Workbench tab', () => {
     const { app, win } = await launchApp();
     try {
       await expect(win.locator('#nav-workbench')).toBeHidden();
-      await expect(win.locator('.nav-tab:visible')).toHaveCount(7);
+      await expect(win.locator('.nav-tab:visible')).toHaveCount(8);
     } finally {
       await app.close();
     }

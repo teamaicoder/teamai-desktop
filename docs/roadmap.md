@@ -11,7 +11,8 @@ This is the direction, not a promise of dates.
 - [ ] Signed and notarised builds, installable into `/Applications`
 - [x] Apps: a named list of repo or folder paths per project, declared in `teamaicoder.json`
 - [ ] The rest of the project file (`teamaicoder.json`): section folders and tab layout, so a project opens as you left it
-- [ ] GitHub sign-in, and an Issue Tracking view built on GitHub Projects
+- [x] An Issue Tracking view: each app's GitHub Project board, with your browser sign-in
+- [ ] GitHub sign-in in the app, for native issue features: open-issue counts, filing issues from a diagnosis
 
 ## Next: remote agents and one API
 
