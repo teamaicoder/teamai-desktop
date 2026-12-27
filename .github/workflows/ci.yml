@@ -13,6 +13,21 @@ permissions:
   contents: read
 
 jobs:
+  # Public-repo leak scan (test plan §2 "Security"): tailnet hosts, home paths,
+  # account and team IDs, keys, private planning files. Patterns only; no secrets.
+  security:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Leak scan
+        run: node scripts/leak-scan.js
+
   test:
     runs-on: macos-latest
     timeout-minutes: 30

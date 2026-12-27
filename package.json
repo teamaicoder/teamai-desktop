@@ -11,6 +11,7 @@
     "setup": "node scripts/copy-vendor.js",
     "test": "jest --runInBand --testPathIgnorePatterns=tests/ui",
     "test:ui": "playwright test",
+    "scan:leaks": "node scripts/leak-scan.js",
     "dist": "electron-builder --mac dir",
     "postinstall": "electron-rebuild -f",
     "dist:release": "electron-builder --mac dmg zip --arm64 --x64 --publish never"
