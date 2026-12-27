@@ -9,7 +9,7 @@ const {
   loadPrefs, savePrefs, normalizeWorkbenchUrl,
   chromeUserAgent, windowOpenTarget,
   FIREFOX_SIGN_IN_URLS, signInRequestHeaders,
-  importProjects, addFolderProject, loadProjectApps, createAppsFile,
+  importProjects, addFolderProject, loadProjectApps, createAppsFile, sectionStartFolders,
   parseOpenRequest,
   HOME_SECTIONS, parseRenderedPage, fillProjectCommand, outputTail,
   isAppUrl, parseAppUrl, claudeCommand, actionFollowup, lastLine, addInAppMarker, stripInAppMarker,
@@ -330,6 +330,13 @@ function watchAppsFile(file) {
   watchedAppsFile = file || null;
   if (watchedAppsFile) fs.watchFile(watchedAppsFile, { interval: IS_TEST ? 300 : 2000 }, onAppsFileChange);
 }
+
+// Where each section opens for a project (its conventional sub-folder, else
+// the project folder). Looked up by slug in prefs on disk.
+ipcMain.handle('projects:section-folders', (event, { slug } = {}) => {
+  const project = loadPrefs(prefsPath).projects.find(p => p.slug === slug);
+  return project && project.root ? sectionStartFolders(project.root) : null;
+});
 
 // Write a starting teamaicoder.json (the default apps) in the project folder.
 // Never overwrites one that exists.

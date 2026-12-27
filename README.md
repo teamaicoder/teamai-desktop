@@ -2,13 +2,13 @@
 
 **An open-source desktop workbench for running many software projects at once, with AI coding agents doing the building.**
 
-TeamAICoder gives every project one window, organised by stage of the lifecycle: Ideas, Design, Plan & Track, Build, Test, Deploy and Operate. Each section is a set of tabs, which can be files, terminals or embedded web pages, rooted in the folders you assign to it. Run Claude Code, Codex or any CLI agent in a terminal tab, keep the spec open beside it, and have the project's GitHub board in the next tab.
+TeamAICoder gives every project one window, organised by stage of the lifecycle: Ideas, Design, Plan & Track, Build, Test, Deploy, Operate and Promote, plus Issues across them. Each section is a set of tabs, which can be files, terminals or embedded web pages, rooted in the folders you assign to it. Run Claude Code, Codex or any CLI agent in a terminal tab, keep the spec open beside it, and have the project's GitHub board in the next tab.
 
 > **Status: early.** macOS is the supported platform. The app works day to day for local folders, terminals and web tabs. Remote agents on Kubernetes, a shared API and an MCP server are on the [roadmap](docs/roadmap.md).
 
 ## Features
 
-- **Lifecycle sections.** Seven top-level sections, each with its own folder, file tree and tab strip, so ideas, plans and deploy notes don't end up in one pile.
+- **Lifecycle sections.** Eight top-level sections, each with its own folder, file tree and tab strip, so ideas, plans and deploy notes don't end up in one pile. Choosing a project opens each one at its usual folder in the project (`specs/`, `marketing/` and so on).
 - **Integrated terminals.** Real PTYs (node-pty + xterm.js), opened in any folder. Run `claude`, `codex`, `npm test` or anything else.
 - **Embedded browser tabs.** GitHub Projects, CI, analytics and docs sit next to the code, not in another app. Sign in once, as in a normal browser: the sign-in is shared by every browser tab and kept across restarts.
 - **Chat + Preview.** A terminal for your agent on the left and a live preview on the right, with a draggable divider. Ask the agent to edit a SharePoint or Google Docs file and watch the change land beside the chat.

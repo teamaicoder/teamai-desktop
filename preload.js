@@ -65,6 +65,7 @@ try {
     projectsImport:       opts   => ipcRenderer.invoke('projects:import', opts),
     projectsAddFolder:    opts   => ipcRenderer.invoke('projects:add-folder', opts),
     projectsApps:         opts   => ipcRenderer.invoke('projects:apps', opts),
+    projectsSectionFolders: opts => ipcRenderer.invoke('projects:section-folders', opts),
     projectsCreateAppsFile: opts => ipcRenderer.invoke('projects:create-apps-file', opts),
     onProjectsAppsChanged: cb    => ipcRenderer.on('projects:apps-changed', () => cb()),
     onProjectsCommand:    cb     => ipcRenderer.on('projects:command', (_, p) => cb(p)),

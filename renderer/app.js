@@ -1530,14 +1530,15 @@ class FileBrowserSection {
 
   getStarredFolder() { return this._getPrefs().folder ?? null; }
 
-  // Point this section at a folder (a project's root): now if it's open,
-  // otherwise when it's first visited
-  setRoot(dir) {
+  // Point this section at a folder (a project's root), opening it at start (a
+  // folder inside it): now if it's open, otherwise when it's first visited
+  setRoot(dir, start = dir) {
     if (this.s.initialized) {
       this.s.rootDir = dir;
-      this.navigateTo(dir);
+      this.navigateTo(start);
     } else {
       this._pendingRoot = dir;
+      this._pendingStart = start;
     }
   }
 
@@ -2189,9 +2190,11 @@ class FileBrowserSection {
     this.buildDOM();
     const p = this._getPrefs();
     const startDir = this._pendingRoot || p.folder || p.lastFolder || window.api.homedir();
+    const openAt = (this._pendingRoot && this._pendingStart) || startDir;
     this._pendingRoot = null;
+    this._pendingStart = null;
     this.s.rootDir = startDir;
-    await this.navigateTo(startDir);
+    await this.navigateTo(openAt);
     this.renderTabBar();
     this.updatePanelVisibility();
     this.initSplitHandle();
@@ -2270,6 +2273,7 @@ const SECTIONS = Object.fromEntries([
   ['test',    'Test'],
   ['deploy',  'Deploy'],
   ['operate', 'Operate'],
+  ['promote', 'Promote'],
 ].map(([id, label]) => [id, new FileBrowserSection(id, label)]));
 
 // The tab that owns a native web view, with its tab system's bar and opener
@@ -3043,7 +3047,8 @@ async function selectProject(slug) {
   state.rootDir = p.root;
   state.projectApps = null;
   await navigateTo(p.root);   // saves prefs
-  for (const sec of Object.values(SECTIONS)) sec.setRoot(p.root);
+  const starts = await window.api.projectsSectionFolders({ slug }) || {};
+  for (const [id, sec] of Object.entries(SECTIONS)) sec.setRoot(p.root, starts[id] || p.root);
   renderProjectSwitcher();
   await refreshProjectApps();
   for (const sec of Object.values(SECTIONS)) {
