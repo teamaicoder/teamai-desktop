@@ -103,6 +103,7 @@ The app follows Electron's standard two-process model with strict context isolat
 *UI tests* (`tests/ui/`)
 - Run with `npm run test:ui`. Uses Playwright's `@playwright/test` + `_electron` launcher to drive the real Electron app.
 - The app runs with `NODE_ENV=test`, which disables the visible window (`show: false`), electron-reload, DevTools, and the single-instance lock. Playwright connects via CDP so no window ever appears on screen — tests can run without stealing focus.
+- On Linux (Xvfb) the test window is instead shown off-screen at (-4000, -4000) with `showInactive()`. Chromium throttles a hidden window to about one animation frame a second, and Playwright waits for two frames before every click, so with `show: false` each click took about 2 s.
 - `tests/ui/helpers/app.js` provides shared helpers:
   - `launchApp({ userData })` — launches the app with its own temp `userData` dir (so tests never touch real preferences) and waits for `init() complete`. Pass the returned `userData` back in to relaunch against the same preferences and sessions.
   - `clickTabAddItem(win, itemText)` — hovers the `+` button and clicks a dropdown item (`'New File'`, `'New Browser'`, `'New Terminal'` or `'New Chat + Preview'`).
