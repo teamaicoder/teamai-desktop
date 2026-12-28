@@ -42,6 +42,7 @@ The app follows Electron's standard two-process model with strict context isolat
 **Renderer** (`renderer/`)
 - Single-page app: `index.html` + `app.js` + `styles.css`. No framework, no bundler.
 - `session.js` — pure functions for the saved session (`prefs.session`): serialise tabs, normalise a saved session, decide which terminals resume `claude --continue`. Loaded as a plain `<script>` (`window.TacSession`) and `require()`d by `main/handlers.js`, `main.js` and the unit tests — keep it free of DOM and Node APIs.
+- `sections.js` — what each top-level section is for (`SECTION_INFO`: the seven phases in order, plus Issues, Design and Workbench), the nav tab tooltips and the intro a section shows when nothing is open in it. A phase's own view that isn't built yet is named in the intro ("Not built yet: …"), never drawn as a mock-up. Plain `<script>` (`window.TacSections`), also `require()`d by the unit tests.
 - `app.js` has three layers: **state** (plain object at top), **sidebar** (file tree, starred folders, git badges), and **tab system** (IndexedStack-style — all panes stay in the DOM, only the active one is visible via `.active` class).
 - Tabs are keyed by file path for file tabs, and `terminal_${dir}_${timestamp}` for terminal tabs.
 - PTY data flows: main process → `pty:data` IPC event → `terminals Map<ptyId, {term, fitAddon}>` → xterm.js write.
@@ -110,7 +111,7 @@ The app follows Electron's standard two-process model with strict context isolat
 - `window._testNavigateTo(dir)` is defined at the bottom of `renderer/app.js` and sets `state.rootDir` then calls `navigateTo(dir)`.
 - Test files by feature area:
   - `tab-add-menu.test.js` — `+` button, hover dropdown, New File, New Browser tab, navigation, close
-  - `top-nav.test.js` — top nav tabs, section switching, active state, FBS init on first visit
+  - `top-nav.test.js` — top nav tabs, section switching, active state, FBS init on first visit, tooltips and the divider before Issues, each section's intro (heading, not-built line, text only) hidden while a tab is open
   - `sidebar.test.js` — file list, folder navigation, go-up, toolbar buttons, starring
   - `file-tabs.test.js` — opening files, deduplication, tab switching, close, empty state
   - `terminal.test.js` — terminal tab open via folder hover action, xterm canvas, close
