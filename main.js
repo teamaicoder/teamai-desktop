@@ -24,6 +24,7 @@ const { execFile, execFileSync } = require('child_process');
 console.log('[main] starting, electron', process.versions.electron, 'node', process.versions.node);
 
 const IS_TEST = process.env.NODE_ENV === 'test';
+const TEST_OFFSCREEN = IS_TEST && process.platform === 'linux';
 
 // Tests point userData at a temp dir so they never touch real preferences or sessions
 if (IS_TEST && process.env.TAC_USER_DATA) app.setPath('userData', process.env.TAC_USER_DATA);
@@ -94,6 +95,10 @@ function createWindow() {
     minHeight: 480,
     title: 'TeamAICoder',
     show: !IS_TEST,   // hidden in test mode — Playwright uses CDP, no visible window needed
+    // On Linux (Xvfb), Chromium throttles a hidden window to about one frame a
+    // second, and Playwright waits for two frames before every click, so each
+    // click took ~2 s. There the test window is shown off-screen, without focus.
+    ...(TEST_OFFSCREEN ? { x: -4000, y: -4000 } : {}),
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,  // renderer JS cannot access Node — the real security boundary
@@ -101,6 +106,8 @@ function createWindow() {
       sandbox: false,           // preload needs require('path'), require('os'), require('marked')
     },
   });
+
+  if (TEST_OFFSCREEN) win.showInactive();
 
   // Pipe renderer console → terminal so errors are visible without opening DevTools manually
   win.webContents.on('console-message', (_, level, message, line, sourceId) => {
