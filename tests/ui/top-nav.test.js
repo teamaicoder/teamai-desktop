@@ -1,6 +1,7 @@
 'use strict';
 
-// UI tests for the top-level navigation tabs (Ideas, Design, Plan & Track, Build, Test, Deploy, Operate).
+// UI tests for the top-level navigation tabs (the seven sections, Design, Issues) and
+// each section's intro when nothing is open in it.
 // Run: npm run test:ui
 
 const { test, expect } = require('@playwright/test');
@@ -76,5 +77,58 @@ test.describe('top-level navigation', () => {
     // FileBrowserSection initialises the pane with a sidebar on first visit
     const sidebar = win.locator('#section-ideas .fbs-sidebar');
     await expect(sidebar).toBeVisible({ timeout: 3000 });
+  });
+
+  test('nav tabs explain each section, with Issues set apart', async () => {
+    await expect(win.locator('.nav-tab[data-section="build"]'))
+      .toHaveAttribute('title', '3 of 7 · Build: Run the agents building the project, and get them unstuck.');
+    await expect(win.locator('.nav-tab[data-section="promote"]')).toHaveAttribute('title', /^7 of 7 · Promote: /);
+    await expect(win.locator('.nav-tab[data-section="design"]')).toHaveAttribute('title', /^Design: /);
+    // The divider sits between the seven sections and Issues
+    const next = await win.locator('.nav-divider').evaluate(el => el.nextElementSibling.dataset.section);
+    expect(next).toBe('issues');
+  });
+
+  test('Build shows its intro until a file is opened', async () => {
+    const intro = win.locator('#empty-state');
+    await expect(intro.locator('.section-intro-heading')).toHaveText('3. Build');
+    await expect(intro.locator('.section-intro-not-built')).toHaveText('Not built yet: an overview of every running agent.');
+  });
+
+  test('each section shows a plain intro, not a mock-up, when nothing is open', async () => {
+    const expected = {
+      ideas: ['1. Ideas', 'Not built yet: the ideas inbox and a research agent.'],
+      plan: ['2. Plan & Track', 'Not built yet: the feature editor.'],
+      test: ['4. Test', 'Not built yet: the test matrix from CI.'],
+      deploy: ['5. Deploy', 'Not built yet: the environment and version matrix.'],
+      operate: ['6. Operate', 'Not built yet: the diagnostic agent.'],
+      promote: ['7. Promote', 'Not built yet: the launch board and a marketing agent.'],
+    };
+    for (const [id, [heading, notBuilt]] of Object.entries(expected)) {
+      await win.locator(`.nav-tab[data-section="${id}"]`).click();
+      const intro = win.locator(`#section-${id} .fbs-empty-state`);
+      await expect(intro).toBeVisible({ timeout: 3000 });
+      await expect(intro.locator('.section-intro-heading')).toHaveText(heading);
+      await expect(intro.locator('.section-intro-now')).toContainText('terminal below');
+      await expect(intro.locator('.section-intro-not-built')).toHaveText(notBuilt);
+      // Text only: no images or controls standing in for the unbuilt view
+      await expect(intro.locator('img, svg, canvas, button, input, table')).toHaveCount(0);
+    }
+    await win.locator('.nav-tab[data-section="design"]').click();
+    const design = win.locator('#section-design .fbs-empty-state');
+    await expect(design.locator('.section-intro-heading')).toHaveText('Design');
+    await expect(design.locator('.section-intro-not-built')).toHaveCount(0);
+  });
+
+  test('adding a tab hides a section intro, and closing it brings it back', async () => {
+    await win.locator('.nav-tab[data-section="ideas"]').click();
+    const intro = win.locator('#section-ideas .fbs-empty-state');
+    await expect(intro).toBeVisible({ timeout: 3000 });
+    const bar = win.locator('#section-ideas .fbs-tab-bar');
+    await bar.locator('.tab-add-btn').click();
+    await win.locator('.tab-add-menu:visible button:has-text("New Browser")').click();
+    await expect(intro).toBeHidden({ timeout: 3000 });
+    await bar.locator('.tab-chip .tab-close').first().click();
+    await expect(intro).toBeVisible({ timeout: 3000 });
   });
 });

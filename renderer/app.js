@@ -2165,14 +2165,7 @@ class FileBrowserSection {
           <div class="fbs-tab-bar"></div>
           <div class="divider-h fbs-tab-bar-divider"></div>
           <div class="fbs-tab-content">
-            <div class="fbs-empty-state">
-              <svg width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="#ccc" stroke-width="1.5"
-                   stroke-linecap="round" stroke-linejoin="round">
-                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
-                <polyline points="14,2 14,8 20,8"/>
-              </svg>
-              <p>Select a file to preview</p>
-            </div>
+            <div class="fbs-empty-state section-intro"></div>
           </div>
         </div>
         <div class="fbs-split-handle"></div>
@@ -2181,6 +2174,7 @@ class FileBrowserSection {
           <div class="fbs-terminal-container"></div>
         </div>
       </div>`;
+    renderSectionIntro(this.el('empty-state'), this.id, { terminal: true });
   }
 
   // ── Init / visibility ─────────────────────────────────────────────────────
@@ -3427,9 +3421,30 @@ function initProjects() {
   refreshProjectApps();
 }
 
+// ── Section intro: what a section is for, shown when nothing is open in it ──
+// Plain text from TacSections; a section's own view that isn't built yet is
+// named as such rather than drawn.
+function renderSectionIntro(el, sectionId, opts) {
+  const intro = el && window.TacSections.sectionIntro(sectionId, opts);
+  if (!intro) return;
+  el.innerHTML = '';
+  const add = (tag, cls, text) => {
+    const node = document.createElement(tag);
+    node.className = cls;
+    node.textContent = text;
+    el.appendChild(node);
+  };
+  add('h2', 'section-intro-heading', intro.heading);
+  add('p', 'section-intro-purpose', intro.purpose);
+  add('p', 'section-intro-now', intro.now);
+  if (intro.notBuilt) add('p', 'section-intro-not-built', intro.notBuilt);
+}
+
 // ── Top-level navigation ──────────────────────────────────────────────────
 function initTopNav() {
   const tabs = document.querySelectorAll('.nav-tab');
+  tabs.forEach(tab => { tab.title = window.TacSections.sectionTitle(tab.dataset.section); });
+  renderSectionIntro(document.getElementById('empty-state'), 'build');
   tabs.forEach(tab => {
     tab.addEventListener('click', () => {
       const section = tab.dataset.section;
