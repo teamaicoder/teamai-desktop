@@ -10,15 +10,16 @@ const ROOT = path.join(__dirname, '..', '..', '..');
 // ── Launch ────────────────────────────────────────────────────────────────────
 
 // Each launch gets its own userData dir, so tests never read or write the real
-// preferences. Pass { userData } to relaunch against the same dir.
-async function launchApp({ userData } = {}) {
+// preferences. Pass { userData } to relaunch against the same dir, and { env }
+// for extra environment variables.
+async function launchApp({ userData, env = {} } = {}) {
   const dataDir = userData || fs.mkdtempSync(path.join(os.tmpdir(), 'tac-userdata-'));
   // TAC_EXECUTABLE runs the suite against a packaged build instead of the
   // source tree, e.g. to check a signed, hardened-runtime app still works.
   const exe = process.env.TAC_EXECUTABLE;
   const app = await electron.launch({
     ...(exe ? { executablePath: exe, args: [] } : { args: [ROOT] }),
-    env: { ...process.env, NODE_ENV: 'test', TAC_USER_DATA: dataDir },
+    env: { ...process.env, ...env, NODE_ENV: 'test', TAC_USER_DATA: dataDir },
     timeout: 15000,
   });
 

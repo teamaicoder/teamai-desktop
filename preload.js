@@ -36,6 +36,15 @@ try {
     loadPrefs: ()     => ipcRenderer.invoke('prefs:load'),
     savePrefs: data   => ipcRenderer.invoke('prefs:save', data),
 
+    // GitHub sign-in: the token stays in main, only the account comes back
+    githubStatus:           () => ipcRenderer.invoke('github:status'),
+    githubSignIn:           () => ipcRenderer.invoke('github:sign-in'),
+    githubOpenVerification: () => ipcRenderer.invoke('github:open-verification'),
+    githubCancel:           () => ipcRenderer.invoke('github:cancel'),
+    githubSignOut:          () => ipcRenderer.invoke('github:sign-out'),
+    githubOpenRevoke:       () => ipcRenderer.invoke('github:open-revoke'),
+    onGithubEvent:          cb => ipcRenderer.on('github:event', (_, p) => cb(p)),
+
     // Git
     gitBranch: p => ipcRenderer.invoke('git:branch', p),
 

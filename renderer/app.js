@@ -2783,6 +2783,7 @@ async function init() {
   await restoreSession();
   window.api.onOpenFile(({ filePath }) => openFileFromFinder(filePath));
   for (const filePath of await window.api.appReady()) openFileFromFinder(filePath);
+  window.TacGithub?.init();
   console.log('[app] init() complete');
 }
 
