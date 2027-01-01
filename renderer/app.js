@@ -3438,7 +3438,18 @@ function renderSectionIntro(el, sectionId, opts) {
   add('p', 'section-intro-purpose', intro.purpose);
   add('p', 'section-intro-now', intro.now);
   if (intro.notBuilt) add('p', 'section-intro-not-built', intro.notBuilt);
-  if (intro.start) add('p', 'section-intro-start', intro.start);
+  if (intro.start) {
+    add('p', 'section-intro-start', intro.start);
+    if (intro.startLink) {
+      // Opens in the system browser: main turns navigation away from the app
+      // into shell.openExternal for http(s) links.
+      const a = document.createElement('a');
+      a.className = 'section-intro-link';
+      a.href = intro.startLink.url;
+      a.textContent = intro.startLink.text;
+      el.lastChild.append(' ', a, '.');
+    }
+  }
 }
 
 // ── Top-level navigation ──────────────────────────────────────────────────

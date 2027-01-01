@@ -26,7 +26,8 @@
       purpose: 'Run the agents building the project, and get them unstuck.',
       notBuilt: 'an overview of every running agent',
       start: 'New here? Choose Projects ▸ Add project folder to open your repo, then + ▸ New Terminal and run claude. ' +
-        'No Claude Code yet? Install it from code.claude.com/docs/en/setup.',
+        'No Claude Code yet?',
+      startLink: { text: 'Install Claude Code', url: 'https://code.claude.com/docs/en/setup' },
     },
     test: {
       step: 4, label: 'Test', kind: 'phase',
@@ -91,6 +92,7 @@
       now: now.join(' '),
       notBuilt: info.notBuilt ? `Not built yet: ${info.notBuilt}.` : null,
       start: info.start || null,
+      startLink: info.startLink || null,
     };
   }
 
