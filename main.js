@@ -127,12 +127,14 @@ function createWindow() {
   });
   win.webContents.on('did-finish-load', () => console.log('[main] renderer finished loading'));
 
-  // Block any attempt to navigate away from index.html (e.g. clicking an unhandled link)
+  // Never navigate away from index.html. A web link (such as the install link
+  // in Build's intro) opens in the system browser instead.
   win.webContents.on('will-navigate', (e, url) => {
     const indexUrl = `file://${path.join(__dirname, 'renderer', 'index.html')}`;
     if (!url.startsWith(indexUrl)) {
       console.log(`[main] blocked navigation to ${url}`);
       e.preventDefault();
+      openExternalIfWeb(url);
     }
   });
 
