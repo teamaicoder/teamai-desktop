@@ -867,13 +867,13 @@ function shellArgs(shell, platform = process.platform) {
   return /(^|\/)(zsh|bash|sh|fish|ksh|tcsh|csh)$/.test(shell) ? ['-l'] : [];
 }
 
-function ptySpawn(nodePty, ptys, seq, { cwd, cols = 80, rows = 24, env = {} }, onData, onExit) {
+function ptySpawn(nodePty, ptys, seq, { cwd, cols = 80, rows = 24, env = {}, platform = process.platform }, onData, onExit) {
   if (!nodePty) throw new Error('node-pty is not installed. Run: npm run setup');
 
   const id = String(seq);
   const shell = process.env.SHELL || (process.platform === 'win32' ? 'cmd.exe' : '/bin/bash');
 
-  const pty = nodePty.spawn(shell, shellArgs(shell), {
+  const pty = nodePty.spawn(shell, shellArgs(shell, platform), {
     name: 'xterm-256color',
     cols,
     rows,

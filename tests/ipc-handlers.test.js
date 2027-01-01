@@ -486,6 +486,16 @@ describe('PTY handlers', () => {
     expect(shellArgs('/usr/local/bin/nu', 'darwin')).toEqual([]);
   });
 
+  test('ptySpawn starts a login shell on macOS and a plain one elsewhere', () => {
+    const calls = [];
+    const fake = { spawn: (file, args) => { calls.push(args); return { onData() {}, onExit() {} }; } };
+    ptySpawn(fake, new Map(), 1, { cwd: os.homedir(), platform: 'darwin' }, () => {}, () => {});
+    ptySpawn(fake, new Map(), 2, { cwd: os.homedir(), platform: 'linux' }, () => {}, () => {});
+    const shell = process.env.SHELL || '/bin/bash';
+    expect(calls).toEqual([shellArgs(shell, 'darwin'), []]);
+    if (/\/(zsh|bash|sh)$/.test(shell)) expect(calls[0]).toEqual(['-l']);
+  });
+
   test('ptySpawn throws when nodePty is null', () => {
     expect(() => ptySpawn(null, new Map(), 1, { cwd: os.homedir() }, () => {}, () => {}))
       .toThrow('node-pty is not installed');
