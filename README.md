@@ -6,6 +6,20 @@ TeamAICoder gives every project one window, organised by stage of the lifecycle:
 
 > **Status: early.** macOS is the supported platform. The app works day to day for local folders, terminals and web tabs. Remote agents on Kubernetes, a shared API and an MCP server are on the [roadmap](docs/roadmap.md).
 
+## Your first 10 minutes
+
+You need a Mac with macOS 12 or later (Apple silicon or Intel). Claude Code is optional, but it's what the app is built around.
+
+1. **Download.** Get `TeamAICoder-<version>-mac-arm64.dmg` (Apple silicon) or `-mac-x64.dmg` (Intel) from the [latest release](https://github.com/teamaicoder/teamai-desktop/releases/latest). Not sure which you have? Apple menu ▸ About This Mac: a "Chip" line means Apple silicon.
+2. **Install.** Open the `.dmg` and drag TeamAICoder to Applications. The app is signed and notarised by Apple. The first time you open it, macOS asks whether to open an app downloaded from the Internet: choose **Open**.
+3. **Open a project.** Choose **Projects ▸ Add project folder…** in the top bar and pick a repo. Every section now opens at that project, and Build lists its repos.
+4. **Start an agent.** In Build, click **+ ▸ New Terminal** and run `claude`. No Claude Code yet? [Install it](https://code.claude.com/docs/en/setup), then open a new terminal tab. Codex or any other CLI agent works the same way.
+5. **Chat beside a preview.** **+ ▸ New Chat + Preview** puts the terminal on the left and a web page on the right. Pages your agent opens (`$BROWSER`, Python's `webbrowser`) land in that preview.
+6. **Sign in once.** Open a browser tab (**+ ▸ New Browser**) and sign in to GitHub. Every browser tab, and the **Issues** section's project boards, share that sign-in, and it's kept across restarts.
+7. **Quit and reopen.** Your tabs come back, and a terminal that was running `claude` resumes with `claude --continue`.
+
+Something didn't work, or was confusing? [Tell us](https://github.com/teamaicoder/teamai-desktop/issues/new?template=feedback.yml): a sentence and a screenshot are plenty. More detail is in [Getting started](docs/getting-started.md) and [Troubleshooting](docs/troubleshooting.md).
+
 ## Features
 
 - **Lifecycle sections.** Eight top-level sections, each with its own folder, file tree and tab strip, so ideas, plans and deploy notes don't end up in one pile. Choosing a project opens each one at its usual folder in the project (`specs/`, `marketing/` and so on).
@@ -14,14 +28,14 @@ TeamAICoder gives every project one window, organised by stage of the lifecycle:
 - **Chat + Preview.** A terminal for your agent on the left and a live preview on the right, with a draggable divider. Ask the agent to edit a SharePoint or Google Docs file and watch the change land beside the chat.
 - **Markdown-first editing.** WYSIWYG and source modes, live reload when an agent edits the file, and links between markdown files that work.
 - **Code editor.** CodeMirror with syntax highlighting for common languages.
-- **Projects.** Import your projects from a portfolio folder of markdown files. The project switcher in the top bar opens a project's folder in every section and lists its apps: by default one per repo, matched to the checkouts on your disk, or the apps you declare in the project's `teamaicoder.json`, each a named list of repos or monorepo sub-folders.
+- **Projects.** Add a repo or folder as a project, or import many at once from a folder of Markdown files. The project switcher in the top bar opens a project's folder in every section and lists its apps: by default one per repo, matched to the checkouts on your disk, or the apps you declare in the project's `teamaicoder.json`, each a named list of repos or monorepo sub-folders.
 - **Issue Tracking.** Each app's GitHub Project board in its own tab, signed in with the same browser session as your other tabs.
 - **Picks up where you left off.** Relaunching reopens your tabs in every section: files, terminals (in the folder they were in), browser and Chat + Preview tabs. A terminal that was running `claude` resumes it with `claude --continue`.
 - **Pages open inside the app.** Tools run in an app terminal that open a browser (Python's `webbrowser`, `$BROWSER file.html`, `teamai-open`) show the page in the app's preview, beside the terminal, instead of in your normal browser.
 - **Status boards.** Pin a status page as the first tab of a section (Plan & Track by default): it refreshes in the background each time you open the section, and can switch between all projects and the active one. Buttons on the board can open Claude Code on an item in its project, or send an answer to a script of yours and refresh the board ([how](docs/getting-started.md#acting-on-board-items)).
 - **Starred folders**, so you can jump between projects quickly.
 
-## Quick start
+## Build from source
 
 Requirements: macOS, [Node.js](https://nodejs.org/) 20 or later, and the Xcode Command Line Tools (`xcode-select --install`). node-pty compiles a native module.
 

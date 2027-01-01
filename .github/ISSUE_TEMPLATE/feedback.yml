@@ -1,0 +1,53 @@
+name: Feedback or problem
+description: Something didn't work, was confusing, or you'd like it to work differently.
+labels: ["feedback"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for trying TeamAICoder. A sentence and a screenshot are plenty.
+        Please don't paste tokens, passwords or private URLs; blur them in screenshots.
+  - type: textarea
+    id: tried
+    attributes:
+      label: What were you trying to do?
+      placeholder: e.g. open my repo and run claude in a terminal tab
+    validations:
+      required: true
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened?
+      description: Any message word for word, and a screenshot if you can (drag it into this box).
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: TeamAICoder version
+      description: TeamAICoder ▸ About TeamAICoder
+      placeholder: e.g. 0.1.1
+  - type: input
+    id: macos
+    attributes:
+      label: macOS version and chip
+      description: Apple menu ▸ About This Mac
+      placeholder: e.g. macOS 15.2, Apple M2
+  - type: dropdown
+    id: agent
+    attributes:
+      label: Which coding agent do you use?
+      options:
+        - Claude Code
+        - Codex
+        - Another CLI agent
+        - None yet
+  - type: dropdown
+    id: stage
+    attributes:
+      label: How far did you get?
+      options:
+        - It didn't open
+        - It opened, but I couldn't open my project
+        - I opened my project, but the agent or terminal didn't work
+        - It worked; this is about something else
