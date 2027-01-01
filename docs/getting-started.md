@@ -61,7 +61,7 @@ repos:
 ---
 ```
 
-1. **Projects → Import from Portfolio…** in the menu bar. Choose the portfolio folder (or the repo that contains `portfolio/`), then the workspace folder your checkouts live under (the first time only).
+1. **Projects → Import Projects from Markdown Files…** in the menu bar. Choose the portfolio folder (or the repo that contains `portfolio/`), then the workspace folder your checkouts live under (the first time only).
 2. The app scans the workspace, up to four folders deep, for git checkouts and matches each repo by its `origin` remote. A project's folder is `<workspace>/<slug>` when that holds all its checkouts, otherwise the folder that does.
 3. Pick a project from the switcher at the left of the top bar. Build opens at the project's folder, and the Build sidebar lists its repos. Repos with no local checkout are greyed out. Each other section opens at its usual folder inside the project when there is one (Ideas at `ideas/` or `research/`, Design at `mockups/`, `diagrams/` or `design/`, Plan & Track at `specs/`, `plan/` or `planning/`, Test at `tests/` or `test/`, Deploy at `deploy/` or `infra/`, Operate at `runbooks/` or `ops/`, Promote at `marketing/`), otherwise at the project's folder, which is always one level up.
 4. To add a single repo or folder that isn't in the portfolio, use **Projects → Add Project Folder…**. Its title comes from the `project:` (or `product:`) field in the folder's `RELEASE.md` or `PRODUCT.md` frontmatter when there is one, so the switcher shows the folder name beside the title (for example `My App · my-app`) whenever they differ. A note beside the switcher confirms the project was added, or updated if a project with that name was already there.

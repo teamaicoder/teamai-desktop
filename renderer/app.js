@@ -2917,7 +2917,7 @@ function initWorkbench() {
 }
 
 // ── Projects ──────────────────────────────────────────────────────────────
-// Projects are imported from a portfolio (Projects → Import from Portfolio…)
+// Projects are imported from a portfolio (Projects → Import Projects from Markdown Files…)
 // and kept in preferences. Choosing one points Build and every section at the
 // project's folder, and lists its repos at the top of the Build sidebar.
 const projectMenu = { open: false };
@@ -3011,9 +3011,11 @@ function openProjectMenu() {
     sep.className = 'project-menu-sep';
     menu.appendChild(sep);
   }
-  const actions = [['Import from Portfolio…', () => runProjectImport({ pick: true })]];
+  // Adding one folder comes first: it's what a new user needs. Importing a
+  // folder of project files (one <slug>.md per project) is for many projects.
+  const actions = [['Add project folder…', () => runAddProjectFolder()]];
+  actions.push(['Import projects from Markdown files…', () => runProjectImport({ pick: true })]);
   if (state.prefs.portfolioDir) actions.push(['Re-import projects', () => runProjectImport({})]);
-  actions.push(['Add project folder…', () => runAddProjectFolder()]);
   if (activeProject() && state.currentDir) actions.push(['Use current folder as project folder', pinProjectRoot]);
   if (activeProject()?.root && state.projectApps) {
     actions.push(state.projectApps.source === 'file' || state.projectApps.errors.length
