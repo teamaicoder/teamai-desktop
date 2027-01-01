@@ -30,8 +30,10 @@ git clone https://github.com/teamaicoder/teamai-desktop.git
 cd teamai-desktop
 npm install      # also rebuilds node-pty for Electron
 npm run setup    # copies xterm, CodeMirror and Toast UI Editor into renderer/vendor/
-npm start
+npm start        # the first start downloads Electron, about 100 MB
 ```
+
+It also runs from source on Linux, with `build-essential` and `python3` installed for node-pty. Linux isn't a packaged or tested platform yet; on Ubuntu 24.04, see [Troubleshooting](docs/troubleshooting.md#linux-the-suid-sandbox-helper-binary-was-found-but-is-not-configured-correctly).
 
 To build the app and install it into `/Applications`, see [Building and installing](docs/building-and-installing.md).
 
@@ -51,8 +53,8 @@ To build the app and install it into `/Applications`, see [Building and installi
 
 | Command | Description |
 |---------|-------------|
-| `npm run dev` | Start with hot reload (renderer reloads on save, main restarts on `main.js` change) |
-| `npm start` | Start without hot reload |
+| `npm run dev` | Start with hot reload (renderer reloads on save, main restarts on `main.js` change) and DevTools open |
+| `npm start` | Start without hot reload or DevTools |
 | `npm run setup` | Copy vendor assets from `node_modules` into `renderer/vendor/` |
 | `npm test` | Run Jest unit tests |
 | `npm run test:ui` | Run Playwright UI tests against the real Electron app |

@@ -29,7 +29,10 @@ const TEST_OFFSCREEN = IS_TEST && process.platform === 'linux';
 // Tests point userData at a temp dir so they never touch real preferences or sessions
 if (IS_TEST && process.env.TAC_USER_DATA) app.setPath('userData', process.env.TAC_USER_DATA);
 
-if (!IS_TEST && !app.isPackaged && process.env.NODE_ENV !== 'production') {
+// `npm run dev` passes --dev: hot reload and DevTools. `npm start` runs without them.
+const IS_DEV = !IS_TEST && !app.isPackaged && process.argv.includes('--dev');
+
+if (IS_DEV) {
   try {
     require('electron-reload')(__dirname, {
       electron: require('electron'),
@@ -137,7 +140,7 @@ function createWindow() {
   });
 
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
-  if (!IS_TEST && !app.isPackaged) win.webContents.openDevTools({ mode: 'detach' });
+  if (IS_DEV) win.webContents.openDevTools({ mode: 'detach' });
 }
 
 // ── Open-in-preview socket ────────────────────────────────────────────────────

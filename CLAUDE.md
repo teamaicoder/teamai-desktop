@@ -16,8 +16,8 @@ This is a **public GitHub repository** (`github.com/teamaicoder/teamai-desktop`)
 ## Commands
 
 ```bash
-npm run dev       # Start app with hot reload (renderer reloads on file save, main restarts on main.js change)
-npm start         # Start app without hot reload
+npm run dev       # Start app with hot reload and DevTools (passes --dev; renderer reloads on file save, main restarts on main.js change)
+npm start         # Start app without hot reload or DevTools
 npm test          # Run all tests
 npm test -- --testPathPattern=ipc-handlers   # Run a single test file
 npm run setup     # Copy all vendor assets into renderer/vendor/ (xterm, CodeMirror, Toast UI Editor)
