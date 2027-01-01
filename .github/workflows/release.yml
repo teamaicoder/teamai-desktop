@@ -72,12 +72,32 @@ jobs:
           APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
         run: npm run dist:release
 
+      # electron-builder signs each .dmg (dmg.sign) but notarises only the apps.
+      # Notarise and staple the disk images too, so Gatekeeper can check the
+      # download itself, then refresh latest-mac.yml, whose sha512 and size
+      # for each .dmg change when the ticket is stapled.
+      - name: Notarise and staple the disk images
+        env:
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+        run: |
+          for dmg in dist/*.dmg; do
+            xcrun notarytool submit "$dmg" --key "$APPLE_API_KEY" --key-id "$APPLE_API_KEY_ID" --issuer "$APPLE_API_ISSUER" --wait
+            xcrun stapler staple "$dmg"
+          done
+          node build/refresh-latest-yml.js dist/latest-mac.yml dist
+
       - name: Verify signatures and notarisation
         run: |
           for app in dist/mac-arm64/TeamAICoder.app dist/mac/TeamAICoder.app; do
             codesign --verify --deep --strict "$app"
             spctl -a -vvv -t exec "$app"
             xcrun stapler validate "$app"
+          done
+          for dmg in dist/*.dmg; do
+            codesign --verify --strict "$dmg"
+            spctl -a -vvv -t open --context context:primary-signature "$dmg"
+            xcrun stapler validate "$dmg"
           done
 
       - name: Test the packaged Apple silicon app
