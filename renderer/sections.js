@@ -6,6 +6,7 @@
 //
 // The seven sections, in order, are the project's phases. Issue Tracking runs
 // across them. Design and Workbench are extra tabs outside the seven.
+// `start` (Build only) is the first-run hint: open a project, run claude.
 // `notBuilt` names the section's own view that isn't built yet. Until it is,
 // the section shows this text when nothing is open, not a mock-up.
 (function (root) {
@@ -24,6 +25,8 @@
       step: 3, label: 'Build', kind: 'phase',
       purpose: 'Run the agents building the project, and get them unstuck.',
       notBuilt: 'an overview of every running agent',
+      start: 'New here? Choose Projects ▸ Add project folder to open your repo, then + ▸ New Terminal and run claude. ' +
+        'No Claude Code yet? Install it from code.claude.com/docs/en/setup.',
     },
     test: {
       step: 4, label: 'Test', kind: 'phase',
@@ -87,6 +90,7 @@
       purpose: info.purpose,
       now: now.join(' '),
       notBuilt: info.notBuilt ? `Not built yet: ${info.notBuilt}.` : null,
+      start: info.start || null,
     };
   }
 

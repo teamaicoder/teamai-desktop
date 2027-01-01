@@ -21,7 +21,7 @@ const {
   isAppUrl, parseAppUrl, cleanPrompt, claudeCommand, validateTerminalRequest, parseActionPayload,
   actionFollowup, lastLine, addInAppMarker, stripInAppMarker,
   gitBranch,
-  ptySpawn, ptyWrite, ptyResize, ptyKill,
+  shellArgs, ptySpawn, ptyWrite, ptyResize, ptyKill,
 } = require('../main/handlers');
 const {
   restorableUrl, serializeTab, serializeTabs, normalizeSession,
@@ -478,6 +478,23 @@ describe('PTY handlers', () => {
 
   // Skip PTY tests when node-pty native module is not compiled for this environment (e.g. CI)
   const maybeTest = nodePty ? test : test.skip;
+
+  test('the terminal shell is a login shell on macOS only', () => {
+    expect(shellArgs('/bin/zsh', 'darwin')).toEqual(['-l']);
+    expect(shellArgs('/opt/homebrew/bin/fish', 'darwin')).toEqual(['-l']);
+    expect(shellArgs('/bin/zsh', 'linux')).toEqual([]);
+    expect(shellArgs('/usr/local/bin/nu', 'darwin')).toEqual([]);
+  });
+
+  test('ptySpawn starts a login shell on macOS and a plain one elsewhere', () => {
+    const calls = [];
+    const fake = { spawn: (file, args) => { calls.push(args); return { onData() {}, onExit() {} }; } };
+    ptySpawn(fake, new Map(), 1, { cwd: os.homedir(), platform: 'darwin' }, () => {}, () => {});
+    ptySpawn(fake, new Map(), 2, { cwd: os.homedir(), platform: 'linux' }, () => {}, () => {});
+    const shell = process.env.SHELL || '/bin/bash';
+    expect(calls).toEqual([shellArgs(shell, 'darwin'), []]);
+    if (/\/(zsh|bash|sh)$/.test(shell)) expect(calls[0]).toEqual(['-l']);
+  });
 
   test('ptySpawn throws when nodePty is null', () => {
     expect(() => ptySpawn(null, new Map(), 1, { cwd: os.homedir() }, () => {}, () => {}))

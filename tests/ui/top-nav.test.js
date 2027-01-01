@@ -93,6 +93,8 @@ test.describe('top-level navigation', () => {
     const intro = win.locator('#empty-state');
     await expect(intro.locator('.section-intro-heading')).toHaveText('3. Build');
     await expect(intro.locator('.section-intro-not-built')).toHaveText('Not built yet: an overview of every running agent.');
+    await expect(intro.locator('.section-intro-start')).toContainText('Projects ▸ Add project folder');
+    await expect(intro.locator('.section-intro-start')).toContainText('code.claude.com/docs/en/setup');
   });
 
   test('each section shows a plain intro, not a mock-up, when nothing is open', async () => {

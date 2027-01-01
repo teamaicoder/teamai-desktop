@@ -858,13 +858,22 @@ function gitBranch(dirPath) {
 // ptySpawn / ptyWrite / ptyResize / ptyKill accept the ptys Map and nodePty
 // explicitly so tests can inject mocks and inspect state without electron.
 
-function ptySpawn(nodePty, ptys, seq, { cwd, cols = 80, rows = 24, env = {} }, onData, onExit) {
+// On macOS the terminal shell is a login shell, as in Terminal.app and iTerm.
+// An app opened from Finder gets a bare PATH, and Homebrew (and so a
+// Homebrew or npm-installed `claude`) is added in ~/.zprofile, which only a
+// login shell reads.
+function shellArgs(shell, platform = process.platform) {
+  if (platform !== 'darwin') return [];
+  return /(^|\/)(zsh|bash|sh|fish|ksh|tcsh|csh)$/.test(shell) ? ['-l'] : [];
+}
+
+function ptySpawn(nodePty, ptys, seq, { cwd, cols = 80, rows = 24, env = {}, platform = process.platform }, onData, onExit) {
   if (!nodePty) throw new Error('node-pty is not installed. Run: npm run setup');
 
   const id = String(seq);
   const shell = process.env.SHELL || (process.platform === 'win32' ? 'cmd.exe' : '/bin/bash');
 
-  const pty = nodePty.spawn(shell, [], {
+  const pty = nodePty.spawn(shell, shellArgs(shell, platform), {
     name: 'xterm-256color',
     cols,
     rows,
@@ -910,5 +919,5 @@ module.exports = {
   isAppUrl, parseAppUrl, cleanPrompt, claudeCommand, validateTerminalRequest, parseActionPayload,
   actionFollowup, lastLine, addInAppMarker, stripInAppMarker,
   gitBranch,
-  ptySpawn, ptyWrite, ptyResize, ptyKill,
+  shellArgs, ptySpawn, ptyWrite, ptyResize, ptyKill,
 };
