@@ -82,9 +82,12 @@ jobs:
           APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
         run: |
           for dmg in dist/*.dmg; do
-            xcrun notarytool submit "$dmg" --key "$APPLE_API_KEY" --key-id "$APPLE_API_KEY_ID" --issuer "$APPLE_API_ISSUER" --wait
+            xcrun notarytool submit "$dmg" --key "$APPLE_API_KEY" --key-id "$APPLE_API_KEY_ID" --issuer "$APPLE_API_ISSUER" --wait --timeout 20m
             xcrun stapler staple "$dmg"
           done
+          # The .dmg blockmaps describe the bytes before stapling. Updates use
+          # the .zip and its blockmap, so drop the stale .dmg ones.
+          rm -f dist/*.dmg.blockmap
           node build/refresh-latest-yml.js dist/latest-mac.yml dist
 
       - name: Verify signatures and notarisation
