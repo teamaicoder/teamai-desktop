@@ -21,7 +21,7 @@ const {
   isAppUrl, parseAppUrl, cleanPrompt, claudeCommand, validateTerminalRequest, parseActionPayload,
   actionFollowup, lastLine, addInAppMarker, stripInAppMarker,
   gitBranch,
-  ptySpawn, ptyWrite, ptyResize, ptyKill,
+  shellArgs, ptySpawn, ptyWrite, ptyResize, ptyKill,
 } = require('../main/handlers');
 const {
   restorableUrl, serializeTab, serializeTabs, normalizeSession,
@@ -478,6 +478,13 @@ describe('PTY handlers', () => {
 
   // Skip PTY tests when node-pty native module is not compiled for this environment (e.g. CI)
   const maybeTest = nodePty ? test : test.skip;
+
+  test('the terminal shell is a login shell on macOS only', () => {
+    expect(shellArgs('/bin/zsh', 'darwin')).toEqual(['-l']);
+    expect(shellArgs('/opt/homebrew/bin/fish', 'darwin')).toEqual(['-l']);
+    expect(shellArgs('/bin/zsh', 'linux')).toEqual([]);
+    expect(shellArgs('/usr/local/bin/nu', 'darwin')).toEqual([]);
+  });
 
   test('ptySpawn throws when nodePty is null', () => {
     expect(() => ptySpawn(null, new Map(), 1, { cwd: os.homedir() }, () => {}, () => {}))

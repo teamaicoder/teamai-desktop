@@ -3438,6 +3438,7 @@ function renderSectionIntro(el, sectionId, opts) {
   add('p', 'section-intro-purpose', intro.purpose);
   add('p', 'section-intro-now', intro.now);
   if (intro.notBuilt) add('p', 'section-intro-not-built', intro.notBuilt);
+  if (intro.start) add('p', 'section-intro-start', intro.start);
 }
 
 // ── Top-level navigation ──────────────────────────────────────────────────
