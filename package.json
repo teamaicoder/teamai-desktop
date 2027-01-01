@@ -101,5 +101,8 @@
     "electron-reload": "^2.0.0-alpha.1",
     "jest": "^30.4.2",
     "playwright": "^1.60.0"
+  },
+  "teamaicoder": {
+    "githubClientId": ""
   }
 }

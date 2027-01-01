@@ -20,6 +20,7 @@ TeamAICoder gives every project one window, organised by stage of the lifecycle:
 - **Pages open inside the app.** Tools run in an app terminal that open a browser (Python's `webbrowser`, `$BROWSER file.html`, `teamai-open`) show the page in the app's preview, beside the terminal, instead of in your normal browser.
 - **Status boards.** Pin a status page as the first tab of a section (Plan & Track by default): it refreshes in the background each time you open the section, and can switch between all projects and the active one. Buttons on the board can open Claude Code on an item in its project, or send an answer to a script of yours and refresh the board ([how](docs/getting-started.md#acting-on-board-items)).
 - **Starred folders**, so you can jump between projects quickly.
+- **GitHub sign-in.** *Sign in to GitHub* at the right of the top bar gives you a short code to enter on GitHub's device page, then shows your account. The token is kept in your system keychain (macOS Keychain; on Linux, the secret service), never in the preferences file, and no other part of the app sees it. Sign out forgets it here; GitHub's settings page removes the app's access there too. Signing in asks for no scopes yet: it only reads who you are. Boards in Issues don't need it.
 
 ## Quick start
 
@@ -71,6 +72,7 @@ Follows Electron's standard two-process model with strict context isolation.
 ### Main process (`main.js`, `main/handlers.js`)
 - `main.js` — creates the `BrowserWindow`, registers all `ipcMain` handlers, manages the PTY map.
 - `main/handlers.js` — pure Node functions for fs, prefs, git, and PTY lifecycle. No Electron imports; dependencies are injected for testability.
+- `main/github-auth.js` — GitHub's device flow and the keychain-backed token store, also without Electron imports.
 
 ### Preload (`preload.js`)
 - Exposes `window.api` to the renderer via `contextBridge`. The main window is sandboxed, so the preload uses no Node modules.

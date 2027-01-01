@@ -89,6 +89,37 @@ html, body { height: 100%; overflow: hidden; font-family: -apple-system, BlinkMa
   border-bottom-color: var(--color-primary);
 }
 
+/* ── GitHub account (top bar) ────────────────────────────────────────────── */
+.github-account {
+  margin-left: auto; flex-shrink: 0;
+  padding: 4px 10px; border: 1px solid var(--color-border); border-radius: 6px;
+  background: var(--color-surface); color: var(--color-on-surface-muted);
+  font: inherit; font-size: 12px; white-space: nowrap; cursor: pointer;
+}
+.github-account:hover { color: var(--color-on-surface); background: var(--color-hover); }
+.github-account.signed-in { color: var(--color-on-surface); }
+.github-panel {
+  position: fixed; z-index: 1000; width: 300px;
+  padding: 12px 14px; border: 1px solid var(--color-border); border-radius: 8px;
+  background: var(--color-surface); color: var(--color-on-surface);
+  box-shadow: 0 6px 20px rgba(0,0,0,0.15); font-size: 12.5px;
+}
+.github-panel h3 { margin: 0 0 8px; font-size: 13px; }
+.github-panel p { margin: 0 0 8px; line-height: 1.4; }
+.github-panel .gh-note { color: var(--color-on-surface-muted); }
+.github-panel .gh-code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 20px;
+  letter-spacing: 2px; text-align: center; padding: 6px; border-radius: 6px;
+  background: var(--color-surface-variant); user-select: all;
+}
+.github-panel .gh-actions { display: flex; gap: 6px; justify-content: flex-end; margin-top: 10px; }
+.github-panel .gh-btn {
+  padding: 5px 10px; border: 1px solid var(--color-border); border-radius: 5px;
+  background: var(--color-surface); color: var(--color-on-surface); font: inherit; cursor: pointer;
+}
+.github-panel .gh-btn.primary { background: var(--color-primary); border-color: var(--color-primary); color: #fff; }
+.github-panel a { color: var(--color-primary); }
+
 /* ── Section container ───────────────────────────────────────────────────── */
 #section-container {
   flex: 1;
