@@ -16,7 +16,7 @@ You need a Mac with macOS 12 or later (Apple silicon or Intel). Claude Code is o
 4. **Start an agent.** In Build, click **+ ▸ New Terminal** and run `claude`. No Claude Code yet? [Install it](https://code.claude.com/docs/en/setup), then open a new terminal tab. Codex or any other CLI agent works the same way.
 5. **Chat beside a preview.** **+ ▸ New Chat + Preview** puts the terminal on the left and a web page on the right. Pages your agent opens (`$BROWSER`, Python's `webbrowser`) land in that preview.
 6. **Sign in once.** Open a browser tab (**+ ▸ New Browser**) and sign in to GitHub. Every browser tab, and the **Issues** section's project boards, share that sign-in, and it's kept across restarts.
-7. **Quit and reopen.** Your tabs come back, and a terminal that was running `claude` resumes with `claude --continue`.
+7. **Quit and reopen.** Your tabs come back. Terminals start a fresh shell in the folder they were in, and one that was running `claude` picks up its conversation with `claude --continue`. A command that was still running doesn't come back.
 
 Something didn't work, or was confusing? [Tell us](https://github.com/teamaicoder/teamai-desktop/issues/new?template=feedback.yml): a sentence and a screenshot are plenty. More detail is in [Getting started](docs/getting-started.md) and [Troubleshooting](docs/troubleshooting.md).
 
@@ -30,7 +30,7 @@ Something didn't work, or was confusing? [Tell us](https://github.com/teamaicode
 - **Code editor.** CodeMirror with syntax highlighting for common languages.
 - **Projects.** Add a repo or folder as a project, or import many at once from a folder of Markdown files. The project switcher in the top bar opens a project's folder in every section and lists its apps: by default one per repo, matched to the checkouts on your disk, or the apps you declare in the project's `teamaicoder.json`, each a named list of repos or monorepo sub-folders.
 - **Issue Tracking.** Each app's GitHub Project board in its own tab, signed in with the same browser session as your other tabs.
-- **Picks up where you left off.** Relaunching reopens your tabs in every section: files, terminals (in the folder they were in), browser and Chat + Preview tabs. A terminal that was running `claude` resumes it with `claude --continue`.
+- **Picks up where you left off.** Relaunching reopens your tabs in every section: files, terminals (in the folder they were in), browser and Chat + Preview tabs. A terminal that was running `claude` resumes its conversation with `claude --continue` (one per folder; [details](docs/getting-started.md)).
 - **Pages open inside the app.** Tools run in an app terminal that open a browser (Python's `webbrowser`, `$BROWSER file.html`, `teamai-open`) show the page in the app's preview, beside the terminal, instead of in your normal browser.
 - **Status boards.** Pin a status page as the first tab of a section (Plan & Track by default): it refreshes in the background each time you open the section, and can switch between all projects and the active one. Buttons on the board can open Claude Code on an item in its project, or send an answer to a script of yours and refresh the board ([how](docs/getting-started.md#acting-on-board-items)).
 - **Starred folders**, so you can jump between projects quickly.
