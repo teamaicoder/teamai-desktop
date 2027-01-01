@@ -265,7 +265,7 @@ ipcMain.handle('projects:import', async (event, { portfolioDir, workspaceRoot, e
   if (pick || !portfolioDir) {
     const res = await dialog.showOpenDialog(win, {
       title: 'Choose your folder of project files',
-      message: 'The folder of project files (<slug>.md), or the repo that contains portfolio/',
+      message: 'A folder with one <slug>.md file per project. To add one repo, use Add project folder instead.',
       defaultPath: portfolioDir || defaultWorkspaceRoot(),
       properties: ['openDirectory'],
     });
