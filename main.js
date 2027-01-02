@@ -111,6 +111,7 @@ function createWindow() {
       contextIsolation: true,  // renderer JS cannot access Node — the real security boundary
       nodeIntegration: false,
       sandbox: true,            // the preload uses only contextBridge and ipcRenderer; tests/ui/security.test.js checks this
+      spellcheck: false,        // the editors and terminals don't need it (see noDictionaryDownload)
     },
   });
 
@@ -352,6 +353,18 @@ app.whenReady().then(() => {
   createWindow();
 });
 
+// Chromium's own spell checker (Windows and Linux) downloads its dictionaries
+// from Google the first time a text box gets focus, a request the user never
+// asked for. It's off there; macOS uses the system's spell checker, which
+// downloads nothing, so it stays on.
+function noDictionaryDownload(ses) {
+  if (process.platform === 'darwin') return;
+  // Point any download at a local address that answers nothing, then turn it off
+  ses.setSpellCheckerDictionaryDownloadURL('http://127.0.0.1:9/');
+  ses.setSpellCheckerLanguages([]);
+  ses.setSpellCheckerEnabled(false);
+}
+
 // Every session refuses permission requests it doesn't need
 function denyPermissions(ses) {
   ses.setPermissionRequestHandler((_wc, permission, callback) => {
@@ -366,6 +379,7 @@ function denyPermissions(ses) {
 function guardAppSession() {
   const ses = session.defaultSession;
   denyPermissions(ses);
+  noDictionaryDownload(ses);
   ses.webRequest.onBeforeRequest({ urls: ['file://*/*'] }, (details, callback) => {
     const cancel = details.resourceType === 'script' && !appScriptAllowed(details.url, __dirname);
     if (cancel) console.log(`[main] blocked script ${details.url}`);
@@ -992,6 +1006,7 @@ function previewSession() {
     previewSessionReady = true;
     ses.setUserAgent(chromeUserAgent(ses.getUserAgent()));
     denyPermissions(ses);
+    noDictionaryDownload(ses);
     // A local page may load files from its own folder, not others on the disk
     ses.webRequest.onBeforeRequest({ urls: ['file://*/*'] }, (details, callback) => {
       if (details.resourceType === 'mainFrame') return callback({});
@@ -1019,7 +1034,7 @@ function previewSession() {
 }
 
 function previewWebPreferences() {
-  return { nodeIntegration: false, contextIsolation: true, sandbox: true, session: previewSession() };
+  return { nodeIntegration: false, contextIsolation: true, sandbox: true, spellcheck: process.platform === 'darwin', session: previewSession() };
 }
 
 // Popups and new-tab links from preview pages. Sign-in popups become child
@@ -1196,6 +1211,7 @@ function getWorkbenchView() {
     webPreferences: { nodeIntegration: false, contextIsolation: true, partition: 'persist:workbench' },
   });
   denyPermissions(workbenchView.webContents.session);
+  noDictionaryDownload(workbenchView.webContents.session);
   const wc = workbenchView.webContents;
 
   // Links that leave the dashboard open in the system browser, not inside the app

@@ -107,6 +107,16 @@ test.describe('main window security', () => {
     }
   });
 
+  test('no spell-check dictionary is downloaded from the web (Windows and Linux)', async () => {
+    await win.evaluate(() => window.api.browserCreate({}));   // sets up the browser tabs' session
+    const state = await app.evaluate(({ session }) => ({
+      main: session.defaultSession.isSpellCheckerEnabled(),
+      preview: session.fromPartition('persist:preview').isSpellCheckerEnabled(),
+      platform: process.platform,
+    }));
+    if (state.platform !== 'darwin') expect([state.main, state.preview]).toEqual([false, false]);
+  });
+
   test('a frame written into the page can\'t run scripts from the disk', async () => {
     const repo = hostileRepo();
     try {
