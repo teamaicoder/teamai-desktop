@@ -1,6 +1,6 @@
 'use strict';
 
-const { app, BrowserWindow, ipcMain, dialog, Menu, MenuItem, clipboard, shell, session, WebContentsView } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, Menu, MenuItem, clipboard, shell, session, WebContentsView, net: electronNet } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const {
@@ -19,6 +19,7 @@ const {
 const { applyPtyInfo, isClaudeCommand, parseLsofCwd } = require('./renderer/session');
 const { fileRequestAllowed, appScriptAllowed, permissionAllowed, statusPageTrusted } = require('./main/web-guards');
 const { chatAgentCommand } = require('./main/chat-agent');
+const updateCheck = require('./main/update-check');
 const net = require('net');
 const os = require('os');
 const { execFile, execFileSync } = require('child_process');
@@ -130,7 +131,10 @@ function createWindow() {
   win.webContents.on('preload-error', (_, preloadPath, error) => {
     console.error(`[main] preload-error in ${preloadPath}:`, error);
   });
-  win.webContents.on('did-finish-load', () => console.log('[main] renderer finished loading'));
+  win.webContents.on('did-finish-load', () => {
+    console.log('[main] renderer finished loading');
+    checkForUpdate();
+  });
 
   // Never navigate away from index.html. A web link (such as the install link
   // in Build's intro) opens in the system browser instead.
@@ -219,6 +223,7 @@ function startOpenSocket() {
 }
 
 app.whenReady().then(() => {
+  app.setAboutPanelOptions({ applicationName: 'TeamAICoder', applicationVersion: app.getVersion(), website: 'https://teamaicoder.com' });
   console.log('[main] app ready, creating window');
   startOpenSocket();
   // The packaged app takes its icon from the bundle; when run from source, set the Dock icon here
@@ -1145,5 +1150,91 @@ function addWorkbenchMenu() {
       { id: 'projects-reimport', label: 'Re-import Projects', click: () => sendToWindows('projects:command', { type: 'reimport' }) },
     ],
   }));
+  addUpdateMenuItem(menu);
   Menu.setApplicationMenu(menu);
 }
+
+// ── New-version notice ────────────────────────────────────────────────────────
+// Off by default. When on, at most once a day, main asks GitHub's public
+// releases API for the latest release, with no cookies and no details about
+// the user, and the top bar links to the release page. Its state lives in its
+// own file, because the renderer rewrites the whole preferences file.
+// Tests set TAC_UPDATE_URL to a stub server; without it, test mode never checks.
+
+const UPDATE_URL = IS_TEST ? process.env.TAC_UPDATE_URL || null : updateCheck.RELEASES_URL;
+const updateStateFile = () => path.join(app.getPath('userData'), 'update-check.json');
+let updateOffered = null;      // { version, url } found this run
+let updateChecking = false;
+
+async function checkForUpdate() {
+  const state = updateCheck.loadState(updateStateFile());
+  if (!UPDATE_URL || updateChecking || !updateCheck.shouldCheck(state, Date.now())) return;
+  updateChecking = true;
+  updateCheck.saveState(updateStateFile(), { ...state, lastAt: Date.now() });
+  try {
+    const res = await electronNet.fetch(UPDATE_URL, {
+      headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'TeamAICoder' },
+      credentials: 'omit',
+      cache: 'no-store',
+      signal: AbortSignal.timeout(10000),
+    });
+    if (!res.ok) { console.log(`[main] update check: ${res.status}`); return; }
+    const offer = updateCheck.updateOffer(await res.json(), app.getVersion(), updateCheck.loadState(updateStateFile()).dismissed);
+    console.log(`[main] update check: ${offer ? `${offer.version} available` : 'up to date'}`);
+    if (offer) {
+      updateOffered = offer;
+      sendToWindows('update:available', offer);
+    }
+  } catch (e) {
+    console.log(`[main] update check failed: ${e.name}`);
+  } finally {
+    updateChecking = false;
+  }
+}
+
+function setUpdateChecks(enabled) {
+  const state = updateCheck.loadState(updateStateFile());
+  updateCheck.saveState(updateStateFile(), { ...state, enabled });
+  console.log(`[main] update checks ${enabled ? 'on' : 'off'}`);
+  if (enabled) checkForUpdate();
+  else if (updateOffered) { updateOffered = null; sendToWindows('update:available', null); }
+}
+
+// Help ▸ Check for New Versions (a check box, unticked by default)
+function addUpdateMenuItem(menu) {
+  let help = menu.items.find(i => i.role === 'help');
+  if (!help) {
+    help = new MenuItem({ role: 'help', submenu: [] });
+    menu.append(help);
+  }
+  const REPO = 'https://github.com/teamaicoder/teamai-desktop';
+  help.submenu.append(new MenuItem({ id: 'help-guide', label: 'Getting Started Guide', click: () => openExternalIfWeb(`${REPO}/blob/main/docs/getting-started.md`) }));
+  help.submenu.append(new MenuItem({ id: 'help-troubleshooting', label: 'Troubleshooting', click: () => openExternalIfWeb(`${REPO}/blob/main/docs/troubleshooting.md`) }));
+  help.submenu.append(new MenuItem({ id: 'help-report', label: 'Report a Problem…', click: () => openExternalIfWeb(`${REPO}/issues/new`) }));
+  help.submenu.append(new MenuItem({ type: 'separator' }));
+  help.submenu.append(new MenuItem({
+    id: 'update-check-auto',
+    label: 'Check for New Versions',
+    type: 'checkbox',
+    checked: updateCheck.loadState(updateStateFile()).enabled,
+    click: item => setUpdateChecks(item.checked),
+  }));
+  // macOS has About in the app menu already
+  if (process.platform !== 'darwin') {
+    help.submenu.append(new MenuItem({ type: 'separator' }));
+    help.submenu.append(new MenuItem({ id: 'help-about', label: 'About TeamAICoder', role: 'about' }));
+  }
+}
+
+ipcMain.handle('update:get', () => updateOffered);
+
+ipcMain.handle('update:open', () => {
+  if (updateOffered) shell.openExternal(updateOffered.url);
+});
+
+ipcMain.handle('update:dismiss', () => {
+  if (!updateOffered) return;
+  const state = updateCheck.loadState(updateStateFile());
+  updateCheck.saveState(updateStateFile(), { ...state, dismissed: updateOffered.version });
+  updateOffered = null;
+});
