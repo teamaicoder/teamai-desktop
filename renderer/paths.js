@@ -75,7 +75,13 @@
     return i <= 0 ? '' : base.slice(i).toLowerCase();
   }
 
-  const api = { normalize, join, basename, dirname, extname };
+  // A file:// URL for an absolute path, each part percent-encoded so names with
+  // #, %, ? or spaces load the file itself (url.pathToFileURL, for the renderer)
+  function fileUrl(p) {
+    return 'file://' + String(p).split('/').map(encodeURIComponent).join('/');
+  }
+
+  const api = { normalize, join, basename, dirname, extname, fileUrl };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.TacPaths = api;
 })(typeof window !== 'undefined' ? window : globalThis);

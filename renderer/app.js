@@ -1020,7 +1020,7 @@ function buildHtmlPane(pane, toolbar, body, tab) {
   iframe.className = 'html-preview';
   iframe.sandbox = 'allow-same-origin allow-forms allow-popups';
   window.api.allowHtmlPreview(tab.path).then(() => {
-    iframe.src = `file://${tab.path}`;
+    iframe.src = TacPaths.fileUrl(tab.path);
     body.appendChild(iframe);
   });
 
@@ -1038,7 +1038,7 @@ function buildImagePane(pane, toolbar, body, tab) {
   body.className = 'image-pane';
 
   const img = document.createElement('img');
-  img.src = `file://${tab.path}`;
+  img.src = TacPaths.fileUrl(tab.path);
   img.alt = tab.title;
   img.className = 'image-preview';
   img.onerror = () => {
