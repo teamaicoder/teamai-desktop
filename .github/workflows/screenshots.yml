@@ -25,9 +25,17 @@ jobs:
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
         run: npx electron-builder --mac dir --arm64 --publish never
-      - name: A made-up project
+      - name: A larger screen, if the runner allows it
+        continue-on-error: true
         run: |
-          d="$HOME/tidepool"; mkdir -p "$d"; cd "$d"
+          system_profiler SPDisplaysDataType | grep -E "Resolution|Display Type" || true
+          brew install jakehilborn/jakehilborn/displayplacer > /dev/null 2>&1 && displayplacer list | tail -20
+          id=$(displayplacer list | awk '/Persistent screen id/ {print $4; exit}')
+          for res in 1920x1200 1920x1080 1680x1050; do displayplacer "id:$id res:$res scaling:off" && break; done
+          system_profiler SPDisplaysDataType | grep -E "Resolution" || true
+      - name: A made-up project in a clean home folder
+        run: |
+          d="$RUNNER_TEMP/home/tidepool"; mkdir -p "$d"; cd "$d"
           printf '# Tidepool\n\nTide times for the beach, on one small page.\n\n- `index.html` shows today'"'"'s high and low tides\n- `npm test` checks the tide table parses\n\n## Next\n\n- [ ] Dark mode for early-morning checks\n' > README.md
           printf '<!doctype html><meta charset="utf-8"><title>Tidepool</title><body style="font-family:system-ui;margin:3rem auto;max-width:28rem;color:#12324a"><h1>Tidepool</h1><p>Seal Cove · today</p><table style="width:100%%;font-size:1.2rem"><tr><th align=left>Low</th><td>05:42</td><td>0.4 m</td></tr><tr><th align=left>High</th><td>11:58</td><td>2.1 m</td></tr><tr><th align=left>Low</th><td>18:07</td><td>0.6 m</td></tr></table>\n' > index.html
           printf '{ "name": "tidepool", "version": "0.1.0", "private": true, "scripts": { "test": "node -e \\"console.log(\x27ok: 3 tides\x27)\\"" } }\n' > package.json
@@ -35,7 +43,7 @@ jobs:
       - name: Take the screenshots
         run: |
           mkdir -p shots
-          node .github/screenshots/take.js "$PWD/dist/mac-arm64/TeamAICoder.app/Contents/MacOS/TeamAICoder" "$HOME/tidepool" "$PWD/shots"
+          HOME="$RUNNER_TEMP/home" BASH_SILENCE_DEPRECATION_WARNING=1 node .github/screenshots/take.js "$PWD/dist/mac-arm64/TeamAICoder.app/Contents/MacOS/TeamAICoder" "$RUNNER_TEMP/home/tidepool" "$PWD/shots"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
