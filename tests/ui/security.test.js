@@ -105,6 +105,48 @@ test.describe('main window security', () => {
     }
   });
 
+  test('the main window can\'t be navigated to a file (as dropping one onto it would)', async () => {
+    const repo = hostileRepo();
+    try {
+      await win.evaluate(url => { location.href = url; }, repo.evilUrl).catch(() => {});
+      await win.waitForTimeout(1500);
+      const now = await app.evaluate(({ BrowserWindow }) => {
+        const wc = BrowserWindow.getAllWindows()[0].webContents;
+        return wc.executeJavaScript('[location.pathname, document.title]');
+      });
+      expect(now[0]).toMatch(/renderer\/index\.html$/);
+      expect(now[1]).toBe('TeamAICoder');
+    } finally {
+      repo.cleanup();
+    }
+  });
+
+  test('the main window opens no other windows: web links go to the system browser', async () => {
+    const repo = hostileRepo();
+    try {
+      await app.evaluate(({ shell }) => {
+        global.__opened = [];
+        shell.openExternal = async url => { global.__opened.push(url); };
+      });
+      fs.writeFileSync(path.join(repo.dir, 'links.html'),
+        `<p><a id="local" target="_blank" href="${repo.evilUrl}">local</a> <a id="web" target="_blank" href="https://example.com/">web</a></p>`);
+      await navigateSidebarTo(win, repo.dir);
+      await win.locator('#file-list .file-row').filter({ hasText: 'links.html' }).click();
+      const linksUrl = `file://${path.join(repo.dir, 'links.html')}`;
+      await expect.poll(() => win.frames().map(f => f.url())).toContain(linksUrl);
+      const preview = win.frames().find(f => f.url() === linksUrl);
+      await preview.locator('#local').click();
+      await preview.locator('#web').click();
+      await win.evaluate(url => window.open(url), repo.evilUrl);
+      await win.waitForTimeout(1500);
+      expect(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length)).toBe(1);
+      expect(await win.title()).toBe('TeamAICoder');
+      expect(await app.evaluate(() => global.__opened)).toEqual(['https://example.com/']);
+    } finally {
+      repo.cleanup();
+    }
+  });
+
   test('HTML files opened by the user still preview, without their scripts', async () => {
     const repo = hostileRepo();
     try {

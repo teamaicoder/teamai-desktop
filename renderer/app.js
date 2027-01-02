@@ -3499,10 +3499,12 @@ document.addEventListener('DOMContentLoaded', () => {
   console.log('[app] DOMContentLoaded — calling init()');
   initTopNav();
   init().catch(err => {
-    document.body.innerHTML = `
-      <div style="padding:24px;font-family:monospace;color:#c00;white-space:pre-wrap">
-        <strong>Startup error</strong>\n\n${err?.stack ?? err}
-      </div>`;
+    const box = document.createElement('div');
+    box.style.cssText = 'padding:24px;font-family:monospace;color:#c00;white-space:pre-wrap';
+    const title = document.createElement('strong');
+    title.textContent = 'Startup error';
+    box.append(title, `\n\n${err?.stack ?? err}`);
+    document.body.replaceChildren(box);
     console.error('[app] init() failed:', err);
   });
 });
