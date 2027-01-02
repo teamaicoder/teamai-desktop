@@ -2864,6 +2864,7 @@ async function init() {
   window.api.onOpenFile(({ filePath }) => openFileFromFinder(filePath));
   for (const filePath of await window.api.appReady()) openFileFromFinder(filePath);
   initUpdateNote();
+  window.TacGithub?.init();
   console.log('[app] init() complete');
 }
 

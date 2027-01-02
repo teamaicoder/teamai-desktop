@@ -1,6 +1,6 @@
 'use strict';
 
-const { app, BrowserWindow, ipcMain, dialog, Menu, MenuItem, clipboard, shell, session, WebContentsView, net: electronNet } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, Menu, MenuItem, clipboard, shell, session, WebContentsView, safeStorage, net: electronNet } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const {
@@ -20,6 +20,7 @@ const { applyPtyInfo, isClaudeCommand, parseLsofCwd } = require('./renderer/sess
 const { fileRequestAllowed, appScriptAllowed, permissionAllowed, statusPageTrusted } = require('./main/web-guards');
 const { chatAgentCommand } = require('./main/chat-agent');
 const updateCheck = require('./main/update-check');
+const githubAuth = require('./main/github-auth');
 const net = require('net');
 const os = require('os');
 const { execFile, execFileSync } = require('child_process');
@@ -221,6 +222,120 @@ function startOpenSocket() {
     try { fs.unlinkSync(sockPath); } catch {}
   });
 }
+
+// ── GitHub sign-in (device flow) ──────────────────────────────────────────────
+// The token stays in main: the renderer only ever sees the account. Tests
+// point the flow at a stub server (TAC_GITHUB_URL, TAC_GITHUB_API_URL) and use
+// a stand-in for safeStorage, so they never reach GitHub or the real keychain.
+
+const GH_URL = (IS_TEST && process.env.TAC_GITHUB_URL) || githubAuth.GITHUB_URL;
+const GH_API_URL = (IS_TEST && process.env.TAC_GITHUB_API_URL) || githubAuth.GITHUB_API_URL;
+const GH_CLIENT_ID = githubAuth.githubClientId(require('./package.json'));
+
+const testSafeStorage = {
+  isEncryptionAvailable: () => true,
+  getSelectedStorageBackend: () => 'test',
+  encryptString: s => Buffer.from(`test:${s}`),
+  decryptString: b => b.toString().replace(/^test:/, ''),
+};
+
+let ghStore;
+function githubStore() {
+  // safeStorage can only be used once the app is ready
+  if (!ghStore) {
+    ghStore = githubAuth.createTokenStore({
+      safeStorage: IS_TEST ? testSafeStorage : safeStorage,
+      file: path.join(app.getPath('userData'), 'github-token.bin'),
+    });
+  }
+  return ghStore;
+}
+
+const ghFetch = (url, opts) => electronNet.fetch(url, opts);
+let ghAccount = null;     // { login, name, htmlUrl } once checked this run
+let ghPending = null;     // { userCode, verificationUri, cancelled }
+
+async function githubStatus() {
+  const base = { configured: !!GH_CLIENT_ID, persistent: githubStore().persistent() };
+  if (ghPending) return { ...base, signedIn: false, pending: { userCode: ghPending.userCode, verificationUri: ghPending.verificationUri } };
+  const token = githubStore().load();
+  if (!token) return { ...base, signedIn: false };
+  if (!ghAccount) {
+    try {
+      ghAccount = await githubAuth.fetchAccount({ fetch: ghFetch, token, apiUrl: GH_API_URL, userAgent: `TeamAICoder/${app.getVersion()}` });
+    } catch (e) {
+      console.warn(`[main] github:status ${e.message}`);
+      return { ...base, signedIn: true, account: null, offline: true };
+    }
+    if (!ghAccount) {
+      // GitHub no longer accepts the token (revoked from github.com): forget it
+      githubStore().clear();
+      return { ...base, signedIn: false, revoked: true };
+    }
+  }
+  return { ...base, signedIn: true, account: ghAccount };
+}
+
+ipcMain.handle('github:status', () => githubStatus());
+
+ipcMain.handle('github:sign-in', async () => {
+  if (!GH_CLIENT_ID) return { ok: false, message: "GitHub sign-in isn't set up in this build yet." };
+  if (ghPending) return { ok: true, userCode: ghPending.userCode, verificationUri: ghPending.verificationUri };
+  let code;
+  try {
+    code = await githubAuth.requestDeviceCode({ fetch: ghFetch, clientId: GH_CLIENT_ID, baseUrl: GH_URL });
+  } catch (e) {
+    console.warn(`[main] github:sign-in ${e.code || ''} ${e.message}`);
+    return { ok: false, message: e instanceof githubAuth.SignInError ? e.message : "Couldn't reach GitHub. Check the connection and try again." };
+  }
+  const pending = { userCode: code.userCode, verificationUri: code.verificationUri, cancelled: false };
+  ghPending = pending;
+  githubAuth.pollForToken({
+    fetch: ghFetch, clientId: GH_CLIENT_ID, baseUrl: GH_URL,
+    deviceCode: code.deviceCode, interval: code.interval, expiresIn: code.expiresIn,
+    sleep: ms => new Promise(r => setTimeout(r, ms)),
+    isCancelled: () => pending.cancelled,
+  }).then(async token => {
+    const saved = githubStore().save(token);
+    ghAccount = null;
+    ghPending = null;
+    console.log(`[main] github: signed in (${saved ? 'keychain' : 'this run only'})`);
+    sendToWindows('github:event', { type: 'signed-in', status: await githubStatus() });
+  }).catch(e => {
+    if (ghPending === pending) ghPending = null;
+    if (e.code === 'cancelled') return;
+    console.warn(`[main] github: sign-in failed ${e.code || ''}`);
+    sendToWindows('github:event', { type: 'error', message: e instanceof githubAuth.SignInError ? e.message : "Couldn't reach GitHub. Check the connection and try again." });
+  });
+  return { ok: true, userCode: code.userCode, verificationUri: code.verificationUri };
+});
+
+// Copy the code and open GitHub's device page in the system browser
+ipcMain.handle('github:open-verification', () => {
+  if (!ghPending) return false;
+  clipboard.writeText(ghPending.userCode);
+  shell.openExternal(ghPending.verificationUri);
+  return true;
+});
+
+ipcMain.handle('github:cancel', () => {
+  if (ghPending) ghPending.cancelled = true;
+  ghPending = null;
+  return true;
+});
+
+// Sign out forgets the token here. Revoking it needs the client secret, which
+// the app doesn't have, so the renderer offers GitHub's page for that.
+ipcMain.handle('github:sign-out', () => {
+  githubStore().clear();
+  ghAccount = null;
+  console.log('[main] github: signed out');
+  return { revokeUrl: GH_CLIENT_ID ? githubAuth.revokeUrl(GH_CLIENT_ID) : null };
+});
+
+ipcMain.handle('github:open-revoke', () => {
+  if (GH_CLIENT_ID) shell.openExternal(githubAuth.revokeUrl(GH_CLIENT_ID));
+});
 
 app.whenReady().then(() => {
   app.setAboutPanelOptions({ applicationName: 'TeamAICoder', applicationVersion: app.getVersion(), website: 'https://teamaicoder.com' });

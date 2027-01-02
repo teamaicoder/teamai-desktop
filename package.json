@@ -136,5 +136,8 @@
     "jest": "^30.4.2",
     "playwright": "^1.60.0"
   },
-  "homepage": "https://teamaicoder.com"
+  "homepage": "https://teamaicoder.com",
+  "teamaicoder": {
+    "githubClientId": ""
+  }
 }
