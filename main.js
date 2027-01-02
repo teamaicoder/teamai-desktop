@@ -144,6 +144,14 @@ function createWindow() {
   // No frame may load in this window except an HTML file the user opened in a
   // preview tab (preview:allow-frame). Markdown and other file content is
   // shown here too, so this stops a frame reaching window.api.
+  // The main window never opens other windows: web links go to the system
+  // browser, everything else (including links in an HTML preview) is dropped
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    console.log(`[main] blocked window.open ${url}`);
+    openExternalIfWeb(url);
+    return { action: 'deny' };
+  });
+
   win.webContents.on('will-frame-navigate', details => {
     if (details.isMainFrame) return;
     if (!isAllowedPreviewFrame(details.url)) {
