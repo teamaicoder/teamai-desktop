@@ -33,7 +33,9 @@
 
   // Relative links and images are resolved by the app against the file's folder
   function safeUrl(value, forImage) {
-    const v = value.trim();
+    // Browsers ignore control characters, spaces, tabs and newlines in a
+    // scheme ("java\tscript:"), so they're removed before it is checked
+    const v = value.replace(/[\u0000-\u0020\u007f]/g, '');
     if (v.startsWith('#')) return true;
     const scheme = /^([a-z][a-z0-9+.-]*):/i.exec(v);
     if (!scheme) return !v.startsWith('//');

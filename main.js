@@ -17,6 +17,7 @@ const {
   ptySpawn, ptyWrite, ptyResize, ptyKill,
 } = require('./main/handlers');
 const { applyPtyInfo, isClaudeCommand, parseLsofCwd } = require('./renderer/session');
+const { fileRequestAllowed, appScriptAllowed, permissionAllowed, statusPageTrusted } = require('./main/web-guards');
 const net = require('net');
 const os = require('os');
 const { execFile, execFileSync } = require('child_process');
@@ -222,8 +223,30 @@ app.whenReady().then(() => {
   // The packaged app takes its icon from the bundle; when run from source, set the Dock icon here
   if (process.platform === 'darwin' && !app.isPackaged) app.dock.setIcon(path.join(__dirname, 'build', 'icon.png'));
   addWorkbenchMenu();
+  guardAppSession();
   createWindow();
 });
+
+// Every session refuses permission requests it doesn't need
+function denyPermissions(ses) {
+  ses.setPermissionRequestHandler((_wc, permission, callback) => {
+    const ok = permissionAllowed(permission);
+    if (!ok) console.log(`[main] refused permission ${permission}`);
+    callback(ok);
+  });
+  ses.setPermissionCheckHandler((_wc, permission) => permissionAllowed(permission));
+}
+
+// The main window's session: only the app's own scripts run in it
+function guardAppSession() {
+  const ses = session.defaultSession;
+  denyPermissions(ses);
+  ses.webRequest.onBeforeRequest({ urls: ['file://*/*'] }, (details, callback) => {
+    const cancel = details.resourceType === 'script' && !appScriptAllowed(details.url, __dirname);
+    if (cancel) console.log(`[main] blocked script ${details.url}`);
+    callback({ cancel });
+  });
+}
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
 app.on('activate', () => {
   if (BrowserWindow.getAllWindows().length === 0) { rendererReady = false; createWindow(); }
@@ -286,12 +309,12 @@ console.log('[main] prefs path:', prefsPath);
 
 ipcMain.handle('prefs:load', () => {
   const result = loadPrefs(prefsPath);
-  console.log('[main] prefs:load →', JSON.stringify(result));
+  console.log('[main] prefs:load');
   return result;
 });
 
 ipcMain.handle('prefs:save', (_, data) => {
-  console.log('[main] prefs:save', JSON.stringify(data));
+  console.log('[main] prefs:save');
   try { savePrefs(prefsPath, data); }
   catch (e) { console.error('[main] prefs:save failed:', e.message); }
 });
@@ -806,6 +829,15 @@ function previewSession() {
   if (!previewSessionReady) {
     previewSessionReady = true;
     ses.setUserAgent(chromeUserAgent(ses.getUserAgent()));
+    denyPermissions(ses);
+    // A local page may load files from its own folder, not others on the disk
+    ses.webRequest.onBeforeRequest({ urls: ['file://*/*'] }, (details, callback) => {
+      if (details.resourceType === 'mainFrame') return callback({});
+      const page = details.webContents ? details.webContents.getURL() : '';
+      const cancel = !fileRequestAllowed(details.url, page, os.homedir());
+      if (cancel) console.log(`[main] blocked file request ${details.url}`);
+      callback({ cancel });
+    });
     // Google sign-in blocks embedded Chromium; present as Firefox there
     ses.webRequest.onBeforeSendHeaders({ urls: FIREFOX_SIGN_IN_URLS }, (details, callback) => {
       callback({ requestHeaders: signInRequestHeaders(details.requestHeaders) });
@@ -836,7 +868,7 @@ function previewWebPreferences() {
 function handlePreviewWindowOpen(contents, parentWin, onNewTab, homeSection = null) {
   guardAppLinks(contents, homeSection);
   contents.setWindowOpenHandler(details => {
-    if (handleAppUrl(details.url, homeSection)) return { action: 'deny' };
+    if (handleAppUrl(details.url, trustedHomeSection(contents, homeSection))) return { action: 'deny' };
     if (windowOpenTarget(details) === 'tab') {
       onNewTab(details.url);
       return { action: 'deny' };
@@ -857,6 +889,14 @@ function handlePreviewWindowOpen(contents, parentWin, onNewTab, homeSection = nu
   });
 }
 
+// The Status section a view's teamaicoder:// links act for: only while it shows
+// the board (a local page, or a page on the configured board's site)
+function trustedHomeSection(contents, homeSection) {
+  if (!homeSection) return null;
+  const cfg = loadPrefs(prefsPath).sectionHome[homeSection];
+  return statusPageTrusted(contents.getURL(), cfg && cfg.page) ? homeSection : null;
+}
+
 // teamaicoder:// navigations (links, GET forms) never leave the page: a Status
 // view acts on them, any other view drops them. In a Status view, file://
 // links get the in-app marker.
@@ -865,7 +905,7 @@ function guardAppLinks(contents, homeSection) {
     const { url, isMainFrame } = details;
     if (isAppUrl(url)) {
       details.preventDefault();
-      handleAppUrl(url, isMainFrame ? homeSection : null);
+      handleAppUrl(url, isMainFrame ? trustedHomeSection(contents, homeSection) : null);
       return;
     }
     if (homeSection && isMainFrame) {
@@ -993,6 +1033,7 @@ function getWorkbenchView() {
   workbenchView = new WebContentsView({
     webPreferences: { nodeIntegration: false, contextIsolation: true, partition: 'persist:workbench' },
   });
+  denyPermissions(workbenchView.webContents.session);
   const wc = workbenchView.webContents;
 
   // Links that leave the dashboard open in the system browser, not inside the app
