@@ -89,6 +89,20 @@ html, body { height: 100%; overflow: hidden; font-family: -apple-system, BlinkMa
   border-bottom-color: var(--color-primary);
 }
 
+/* ── New-version notice (top bar) ────────────────────────────────────────── */
+.update-note {
+  margin-left: auto; flex-shrink: 0; display: flex; align-items: center;
+  border: 1px solid var(--color-border); border-radius: 6px; background: var(--color-surface);
+  font-size: 12px;
+}
+.update-note[hidden] { display: none; }
+.update-note button {
+  border: 0; background: none; font: inherit; cursor: pointer; padding: 4px 8px;
+  color: var(--color-on-surface);
+}
+.update-note-link:hover { text-decoration: underline; }
+.update-note-close { color: var(--color-on-surface-muted); border-left: 1px solid var(--color-border) !important; }
+
 /* ── Section container ───────────────────────────────────────────────────── */
 #section-container {
   flex: 1;

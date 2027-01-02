@@ -2685,6 +2685,23 @@ async function openFromTerminal({ url, ptyId }) {
 }
 
 // ── Init ──────────────────────────────────────────────────────────────────────
+// "0.1.2 is out · Download" in the top bar, when main has found a newer release
+function initUpdateNote() {
+  const note = document.getElementById('update-note');
+  const link = document.getElementById('update-note-link');
+  const show = offer => {
+    note.hidden = !offer;
+    link.textContent = offer ? `${offer.version} is out · Download` : '';
+  };
+  link.addEventListener('click', () => window.api.updateOpen());
+  document.getElementById('update-note-close').addEventListener('click', () => {
+    window.api.updateDismiss();
+    show(null);
+  });
+  window.api.onUpdateAvailable(show);
+  window.api.updateGet().then(show);
+}
+
 async function init() {
   console.log('[app] init() start');
 
@@ -2788,6 +2805,7 @@ async function init() {
   await restoreSession();
   window.api.onOpenFile(({ filePath }) => openFileFromFinder(filePath));
   for (const filePath of await window.api.appReady()) openFileFromFinder(filePath);
+  initUpdateNote();
   console.log('[app] init() complete');
 }
 
