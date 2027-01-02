@@ -89,12 +89,11 @@ test.describe('GitHub sign-in', () => {
     await expect(button(win)).toHaveText('@octo-cat', { timeout: 10000 });
   }
 
-  test('without a client ID, the button says sign-in isn\'t set up', async () => {
+  test('without a client ID there is no sign-in button at all', async () => {
     const { app, win } = await launch({ env: { TAC_GITHUB_CLIENT_ID: '' } });
-    await expect(button(win)).toHaveText('Sign in to GitHub');
-    await button(win).click();
-    await expect(panel(win)).toContainText("isn't set up in this build yet");
-    await expect(panel(win).locator('[data-gh="sign-in"]')).toHaveCount(0);
+    await expect(win.locator('.nav-tab[data-section="build"]')).toBeVisible();
+    await win.waitForTimeout(1000);
+    await expect(button(win)).toBeHidden();
     expect(gh.requests).toHaveLength(0);
     expect(await app.evaluate(() => global.__opened)).toEqual([]);
   });

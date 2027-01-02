@@ -20,6 +20,9 @@
   }
 
   function renderButton() {
+    // A build without a client ID can't sign in, so it shows no button (one
+    // already signed in from another build still sees it, to sign out)
+    btn.hidden = !status.configured && !status.signedIn;
     btn.textContent = buttonLabel();
     btn.classList.toggle('signed-in', !!status.signedIn);
     btn.title = status.signedIn && status.account
