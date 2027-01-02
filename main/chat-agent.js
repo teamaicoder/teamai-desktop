@@ -126,11 +126,16 @@ function writeChatFiles(rulesDir, { project, app, repos = [], boardUrl = null },
   return { settingsFile, briefFile };
 }
 
-// The command typed into the chat terminal
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+// The command typed into the chat terminal. sessionId names the conversation:
+// a new one starts under it, or with resume: true the saved one continues.
 // (briefFile: null leaves the brief out, so a test can check the rules alone)
-function chatAgentCommand({ settingsFile, briefFile }) {
+function chatAgentCommand({ settingsFile, briefFile, sessionId = null, resume = false }) {
+  const id = typeof sessionId === 'string' && UUID.test(sessionId) ? sessionId.toLowerCase() : null;
   return [
     'claude',
+    ...(id ? [resume ? '--resume' : '--session-id', id] : []),
     '--permission-mode', 'manual',
     '--setting-sources', shellQuote(''),
     '--settings', shellQuote(settingsFile),

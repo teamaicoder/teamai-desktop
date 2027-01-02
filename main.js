@@ -13,7 +13,7 @@ const {
   parseOpenRequest,
   HOME_SECTIONS, parseRenderedPage, fillProjectCommand, outputTail,
   isAppUrl, parseAppUrl, claudeCommand, actionFollowup, lastLine, addInAppMarker, stripInAppMarker,
-  gitBranch,
+  gitBranch, claudeSessionOf,
   ptySpawn, ptyWrite, ptyResize, ptyKill,
 } = require('./main/handlers');
 const { applyPtyInfo, isClaudeCommand, parseLsofCwd } = require('./renderer/session');
@@ -535,7 +535,7 @@ function watchAppsFile(file) {
 // The Issues chat agent for one app: its folder and the command that starts
 // Claude Code there. Built from prefs on disk, never from page content.
 // → { ok: true, cwd, command } or { ok: false, error }
-ipcMain.handle('issues:chat-command', (event, { slug, app: appName } = {}) => {
+ipcMain.handle('issues:chat-command', (event, { slug, app: appName, session = null, resume = false } = {}) => {
   const prefs = loadPrefs(prefsPath);
   const project = prefs.projects.find(p => p.slug === slug);
   if (!project) return { ok: false, error: 'Choose a project first.' };
@@ -554,7 +554,7 @@ ipcMain.handle('issues:chat-command', (event, { slug, app: appName } = {}) => {
     console.error('[main] issues:chat-command could not write the chat rules:', e.message);
     return { ok: false, error: "Couldn't prepare the chat's rules, so it wasn't started." };
   }
-  const command = chatAgentCommand(files);
+  const command = chatAgentCommand({ ...files, sessionId: session, resume: resume === true });
   console.log(`[main] issues:chat-command ${slug}/${appName} cwd="${folder.path}"`);
   return { ok: true, cwd: folder.path, command };
 });
@@ -913,19 +913,26 @@ function cwdOf(pid, out) {
   }
   return parseLsofCwd(out);
 }
+// A terminal running claude: which conversation, from Claude Code's own record
+function withClaudeSession(info, fgPid) {
+  if (!info.claude) return info;
+  const id = claudeSessionOf(fgPid, info.cwd);
+  return id ? { ...info, claudeSession: id } : info;
+}
+
 async function ptyInfo(pty) {
   const pid = pty.pid;
   const tpgid = parseInt((await runAsync('ps', ['-o', 'tpgid=', '-p', String(pid)])).trim(), 10);
   const fg = tpgid > 0 && tpgid !== pid ? await runAsync('ps', ['-o', 'args=', '-p', String(tpgid)]) : '';
   const lsof = process.platform === 'linux' ? '' : await runAsync('lsof', ['-a', '-p', String(pid), '-d', 'cwd', '-Fn']);
-  return { cwd: cwdOf(pid, lsof), claude: isClaudeCommand(fg) };
+  return withClaudeSession({ cwd: cwdOf(pid, lsof), claude: isClaudeCommand(fg) }, tpgid);
 }
 function ptyInfoSync(pty) {
   const pid = pty.pid;
   const tpgid = parseInt(runSync('ps', ['-o', 'tpgid=', '-p', String(pid)]).trim(), 10);
   const fg = tpgid > 0 && tpgid !== pid ? runSync('ps', ['-o', 'args=', '-p', String(tpgid)]) : '';
   const lsof = process.platform === 'linux' ? '' : runSync('lsof', ['-a', '-p', String(pid), '-d', 'cwd', '-Fn']);
-  return { cwd: cwdOf(pid, lsof), claude: isClaudeCommand(fg) };
+  return withClaudeSession({ cwd: cwdOf(pid, lsof), claude: isClaudeCommand(fg) }, tpgid);
 }
 
 ipcMain.handle('pty:info', async (_, ids) => {

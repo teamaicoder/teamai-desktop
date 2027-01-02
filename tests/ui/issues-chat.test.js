@@ -143,4 +143,31 @@ test.describe('Issues chat agent', () => {
       await app.close();
     }
   });
+
+  test('a chat open at quit comes back in its own conversation on the next visit to Issues', async () => {
+    const first = await launchApp();
+    let id;
+    try {
+      await openAlphaIssues(first.win);
+      await first.win.locator('#issues-chat-btn').click();
+      await expect.poll(() => fx.starts().length, { timeout: 10000 }).toBe(1);
+      const args = fx.starts()[0].slice(1);
+      id = args[args.indexOf('--session-id') + 1];
+      expect(id).toMatch(/^[0-9a-f-]{36}$/);
+      await expect.poll(() => first.win.evaluate(() => window.api.loadPrefs().then(p => p.session.issuesChat?.claudeSession))).toBe(id);
+    } finally {
+      await first.app.close();
+    }
+    const again = await launchApp({ userData: first.userData });
+    try {
+      await again.win.locator('.nav-tab[data-section="issues"]').click();
+      await expect(again.win.locator('#issues-chat')).toBeVisible();
+      await expect.poll(() => fx.starts().length, { timeout: 10000 }).toBe(2);
+      const resumed = fx.starts().map(s => s.slice(1)).find(a => a.includes('--resume'));
+      expect(resumed[resumed.indexOf('--resume') + 1]).toBe(id);
+      expect(resumed).toEqual(expect.arrayContaining(['--permission-mode', 'manual', '--strict-mcp-config']));
+    } finally {
+      await again.app.close();
+    }
+  });
 });
