@@ -103,7 +103,7 @@ function createWindow() {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,  // renderer JS cannot access Node — the real security boundary
       nodeIntegration: false,
-      sandbox: false,           // preload needs require('path'), require('os'), require('marked')
+      sandbox: true,            // the preload uses only contextBridge and ipcRenderer; tests/ui/security.test.js checks this
     },
   });
 
@@ -133,6 +133,17 @@ function createWindow() {
     if (!url.startsWith(indexUrl)) {
       console.log(`[main] blocked navigation to ${url}`);
       e.preventDefault();
+    }
+  });
+
+  // No frame may load in this window except an HTML file the user opened in a
+  // preview tab (preview:allow-frame). Markdown and other file content is
+  // shown here too, so this stops a frame reaching window.api.
+  win.webContents.on('will-frame-navigate', details => {
+    if (details.isMainFrame) return;
+    if (!isAllowedPreviewFrame(details.url)) {
+      console.log(`[main] blocked frame ${details.url}`);
+      details.preventDefault();
     }
   });
 
@@ -208,9 +219,33 @@ app.on('activate', () => {
 // ── Markdown (in main so marked never touches the renderer/preload context) ──
 
 ipcMain.handle('md:render', (_, text) => {
-  if (!marked) return `<pre>${text}</pre>`;
+  if (typeof text !== 'string') return '';
+  if (!marked) return '';
   return marked.parse(text, { breaks: true });
 });
+
+ipcMain.on('app:homedir', event => { event.returnValue = app.getPath('home'); });
+
+// HTML files the user has opened in a preview tab, the only frames the main
+// window may load. The preview iframe is sandboxed without scripts.
+const previewFrames = new Set();
+
+ipcMain.handle('preview:allow-frame', (_, filePath) => {
+  if (typeof filePath !== 'string' || !path.isAbsolute(filePath)) return false;
+  if (!/\.html?$/i.test(filePath)) return false;
+  previewFrames.add(path.resolve(filePath));
+  return true;
+});
+
+function isAllowedPreviewFrame(url) {
+  try {
+    const u = new URL(url);
+    if (u.protocol !== 'file:') return false;
+    return previewFrames.has(path.resolve(require('url').fileURLToPath(u)));
+  } catch {
+    return false;
+  }
+}
 
 // ── File system ───────────────────────────────────────────────────────────────
 
