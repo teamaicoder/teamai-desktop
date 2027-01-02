@@ -1,1 +1,8 @@
 blank_issues_enabled: true
+contact_links:
+  - name: Security problem
+    url: https://github.com/teamaicoder/teamai-desktop/security/advisories/new
+    about: Report it privately, please, not as a public issue.
+  - name: Questions people ask first
+    url: https://github.com/teamaicoder/teamai-desktop/blob/main/docs/faq.md
+    about: Cost, privacy, untrusted repos, Windows and Linux, removing the app.

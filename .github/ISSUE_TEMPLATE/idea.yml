@@ -1,0 +1,16 @@
+name: Idea
+description: Something you'd like TeamAICoder to do.
+labels: ["idea"]
+body:
+  - type: textarea
+    id: want
+    attributes:
+      label: What would you like to do?
+      placeholder: e.g. see every agent's status on one screen
+    validations:
+      required: true
+  - type: textarea
+    id: now
+    attributes:
+      label: How do you do it today?
+      description: Optional. Other tools, workarounds, or "I can't".

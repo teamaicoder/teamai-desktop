@@ -48,6 +48,6 @@ rm ~/Library/Application\ Support/TeamAICoder/teamaicoder-preferences.json
 
 ## Still stuck?
 
-Using the downloaded app? [Send feedback](https://github.com/teamaicoder/teamai-desktop/issues/new?template=feedback.yml): what you tried, what happened and a screenshot.
+Using the downloaded app? [Send feedback](https://github.com/teamaicoder/teamai-desktop/issues/new?template=feedback.yml): what you tried, what happened and a screenshot ([what to include](reporting-a-problem.md)).
 
 Building from source? [Open an issue](https://github.com/teamaicoder/teamai-desktop/issues) with your macOS version, `node -v`, and the output from the terminal you started the app in. The app logs its main-process activity there.

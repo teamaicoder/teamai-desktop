@@ -24,7 +24,7 @@ You need a Mac with macOS 12 or later (Apple silicon or Intel). Claude Code is o
 6. **Sign in once.** Click **+ ▸ New Browser**, type `github.com` in the address bar, press Return and sign in. Every browser tab, and the **Issues** section's project boards, share that sign-in, and it's kept across restarts.
 7. **Quit and reopen.** Press ⌘Q, then open the app again. Your tabs come back. Terminals start a fresh shell in the folder they were in, and one that was running `claude` picks up its conversation with `claude --continue`. That needs it to be the only terminal running `claude` in its folder: two in one folder both come back as plain shells, because they'd resume the same conversation. A command that was still running doesn't come back.
 
-Something didn't work, or was confusing? [Tell us](https://github.com/teamaicoder/teamai-desktop/issues/new?template=feedback.yml): a sentence and a screenshot are plenty. More detail is in [Getting started](docs/getting-started.md) and [Troubleshooting](docs/troubleshooting.md).
+Something didn't work, or was confusing? [Tell us](https://github.com/teamaicoder/teamai-desktop/issues/new?template=feedback.yml): a sentence and a screenshot are plenty. More detail is in [Getting started](docs/getting-started.md), [Troubleshooting](docs/troubleshooting.md) and [Questions people ask first](docs/faq.md); [Reporting a problem](docs/reporting-a-problem.md) says what to include.
 
 ## Features
 
