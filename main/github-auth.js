@@ -45,12 +45,22 @@ async function postForm(fetch, url, fields) {
   return body;
 }
 
+// The device page the user is sent to must be on github.com, over https
+function isGithubPage(url) {
+  try {
+    const u = new URL(url);
+    return u.protocol === 'https:' && u.hostname === 'github.com' && u.port === '' && !u.username && !u.password;
+  } catch {
+    return false;
+  }
+}
+
 // Step 1: ask GitHub for a user code. Returns what the user needs to see.
 async function requestDeviceCode({ fetch, clientId, scope = SIGN_IN_SCOPE, baseUrl = GITHUB_URL }) {
   const body = await postForm(fetch, `${baseUrl}/login/device/code`, { client_id: clientId, scope });
   if (body.error) throw new SignInError(body.error, deviceErrorMessage(body.error, body.error_description));
   const { device_code, user_code, verification_uri, expires_in, interval } = body;
-  if (!device_code || !user_code || !/^https:\/\//.test(verification_uri || '')) {
+  if (!device_code || !user_code || !isGithubPage(verification_uri)) {
     throw new SignInError('bad_response', 'GitHub sent an incomplete device code');
   }
   return {

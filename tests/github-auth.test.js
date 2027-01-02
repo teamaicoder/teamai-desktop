@@ -62,8 +62,11 @@ describe('requestDeviceCode', () => {
     await expect(requestDeviceCode({ fetch, clientId: 'cid' })).rejects.toThrow('Device sign-in is turned off');
   });
 
-  test('a non-https verification page is refused', async () => {
-    const { fetch } = fakeFetch([jsonResponse({ device_code: 'd', user_code: 'u', verification_uri: 'http://evil.example/' })]);
+  test.each([
+    'http://evil.example/', 'https://evil.example/login/device', 'https://github.com.evil.example/', 'https://github.com:8443/login/device',
+    'https://user@github.com/login/device', 'http://github.com/login/device', 'javascript:alert(1)', 'not a url',
+  ])('a verification page that isn\'t https://github.com is refused: %s', async uri => {
+    const { fetch } = fakeFetch([jsonResponse({ device_code: 'd', user_code: 'u', verification_uri: uri })]);
     await expect(requestDeviceCode({ fetch, clientId: 'cid' })).rejects.toMatchObject({ code: 'bad_response' });
   });
 

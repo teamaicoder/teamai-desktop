@@ -266,6 +266,7 @@ ipcMain.handle('github:sign-in', async () => {
     sleep: ms => new Promise(r => setTimeout(r, ms)),
     isCancelled: () => pending.cancelled,
   }).then(async token => {
+    if (pending.cancelled) return;   // cancelled or signed out while GitHub answered
     const saved = githubStore().save(token);
     ghAccount = null;
     ghPending = null;
@@ -297,6 +298,9 @@ ipcMain.handle('github:cancel', () => {
 // Sign out forgets the token here. Revoking it needs the client secret, which
 // the app doesn't have, so the renderer offers GitHub's page for that.
 ipcMain.handle('github:sign-out', () => {
+  // A sign-in still waiting for approval must not complete after this
+  if (ghPending) ghPending.cancelled = true;
+  ghPending = null;
   githubStore().clear();
   ghAccount = null;
   console.log('[main] github: signed out');

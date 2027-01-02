@@ -158,6 +158,18 @@ test.describe('GitHub sign-in', () => {
     expect(fs.existsSync(path.join(userData, 'github-token.bin'))).toBe(false);
   });
 
+  test('signing out while a code is waiting stops that sign-in from completing', async () => {
+    const { app, win } = await launch();
+    await button(win).click();
+    await panel(win).locator('[data-gh="sign-in"]').click();
+    await expect(panel(win).locator('.gh-code')).toHaveText(USER_CODE);
+    await win.evaluate(() => window.api.githubSignOut());
+    gh.approve();
+    await win.waitForTimeout(3000);
+    expect(await win.evaluate(() => window.api.githubStatus().then(s => s.signedIn))).toBe(false);
+    await app.close();
+  });
+
   test('cancelling while waiting stops asking GitHub', async () => {
     const { app, win } = await launch();
     await button(win).click();
