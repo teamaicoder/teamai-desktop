@@ -36,6 +36,12 @@ try {
     loadPrefs: ()     => ipcRenderer.invoke('prefs:load'),
     savePrefs: data   => ipcRenderer.invoke('prefs:save', data),
 
+    // New-version notice (off unless turned on in Help)
+    updateGet:         () => ipcRenderer.invoke('update:get'),
+    updateOpen:        () => ipcRenderer.invoke('update:open'),
+    updateDismiss:     () => ipcRenderer.invoke('update:dismiss'),
+    onUpdateAvailable: cb => ipcRenderer.on('update:available', (_, p) => cb(p)),
+
     // Git
     gitBranch: p => ipcRenderer.invoke('git:branch', p),
 
