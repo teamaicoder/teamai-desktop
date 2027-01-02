@@ -222,6 +222,7 @@ function startOpenSocket() {
 }
 
 app.whenReady().then(() => {
+  app.setAboutPanelOptions({ applicationName: 'TeamAICoder', applicationVersion: app.getVersion(), website: 'https://teamaicoder.com' });
   console.log('[main] app ready, creating window');
   startOpenSocket();
   // The packaged app takes its icon from the bundle; when run from source, set the Dock icon here
@@ -1171,6 +1172,11 @@ function addUpdateMenuItem(menu) {
     help = new MenuItem({ role: 'help', submenu: [] });
     menu.append(help);
   }
+  const REPO = 'https://github.com/teamaicoder/teamai-desktop';
+  help.submenu.append(new MenuItem({ id: 'help-guide', label: 'Getting Started Guide', click: () => openExternalIfWeb(`${REPO}/blob/main/docs/getting-started.md`) }));
+  help.submenu.append(new MenuItem({ id: 'help-troubleshooting', label: 'Troubleshooting', click: () => openExternalIfWeb(`${REPO}/blob/main/docs/troubleshooting.md`) }));
+  help.submenu.append(new MenuItem({ id: 'help-report', label: 'Report a Problem…', click: () => openExternalIfWeb(`${REPO}/issues/new`) }));
+  help.submenu.append(new MenuItem({ type: 'separator' }));
   help.submenu.append(new MenuItem({
     id: 'update-check-auto',
     label: 'Check for New Versions',
@@ -1178,6 +1184,11 @@ function addUpdateMenuItem(menu) {
     checked: updateCheck.loadState(updateStateFile()).enabled,
     click: item => setUpdateChecks(item.checked),
   }));
+  // macOS has About in the app menu already
+  if (process.platform !== 'darwin') {
+    help.submenu.append(new MenuItem({ type: 'separator' }));
+    help.submenu.append(new MenuItem({ id: 'help-about', label: 'About TeamAICoder', role: 'about' }));
+  }
 }
 
 ipcMain.handle('update:get', () => updateOffered);
