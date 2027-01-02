@@ -26,4 +26,14 @@ describe('TacPaths', () => {
   ])('join matches path.posix: %j', (...parts) => {
     expect(TacPaths.join(...parts)).toBe(path.join(...parts));
   });
+
+  test.each([
+    '/tmp/plain/page.html', '/tmp/My Project/page (1).html', '/tmp/C#/notes #2.html', '/tmp/50% off/a%20b.html',
+    "/tmp/O'Brien & co/ü.html", '/tmp/q?x=1/page.html', '/tmp/tab\there/p.html',
+  ])('fileUrl names exactly that file: %j', p => {
+    const url = TacPaths.fileUrl(p);
+    expect(require('url').fileURLToPath(url)).toBe(p);
+    expect(new URL(url).hash).toBe('');
+    expect(new URL(url).search).toBe('');
+  });
 });
