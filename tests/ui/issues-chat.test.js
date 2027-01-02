@@ -41,8 +41,9 @@ function makeFixture() {
   fs.mkdirSync(calls);
   // Each start writes its folder and arguments, NUL-separated, to its own file
   fs.writeFileSync(path.join(bin, 'claude'),
-    `#!/bin/sh\nf="${calls}/$$"\npwd | tr -d '\\n' > "$f"\nfor a in "$@"; do printf '\\0%s' "$a" >> "$f"; done\nsleep 60\n`, { mode: 0o755 });
-  const starts = () => fs.readdirSync(calls).map(n => fs.readFileSync(path.join(calls, n), 'utf8').split('\0'));
+    // (written to a temp name, then renamed, so a test never reads half a record)
+    `#!/bin/sh\nf="${calls}/$$"\npwd | tr -d '\\n' > "$f.part"\nfor a in "$@"; do printf '\\0%s' "$a" >> "$f.part"; done\nmv "$f.part" "$f"\nsleep 60\n`, { mode: 0o755 });
+  const starts = () => fs.readdirSync(calls).filter(n => !n.endsWith('.part')).map(n => fs.readFileSync(path.join(calls, n), 'utf8').split('\0'));
   return {
     specs: path.join(tmp, 'specs'), workspace, bin, starts,
     cleanup: () => fs.rmSync(tmp, { recursive: true, force: true }),
