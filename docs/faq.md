@@ -10,15 +10,26 @@ terminals, previews and browser tabs.
 
 ## Does TeamAICoder send my code or anything about me anywhere?
 
-No. There's no account, no telemetry and no update check in v0.1.1. The app only goes on the network for the pages
-you open in its browser tabs. Your coding agent talks to its own service as it would in any terminal. Browser-tab
+No. There's no account, no telemetry and no update check in v0.1.1, and the app sends nothing about you or your
+files. It goes on the network only for:
+
+- web pages you open in its browser tabs, as any browser would;
+- images, fonts and styles that an HTML file you preview asks for from the web, as it would if you opened the file
+  in a browser. (Markdown previews never load images from the web.)
+
+Your coding agent talks to its own service, as it would in any terminal. We checked this by recording every request
+the app made while opening a project, previewing files and sitting idle. Browser-tab
 sign-ins are kept in the app's own profile on your Mac; **View ▸ Clear Browser Data…** (from v0.1.3) or deleting the
 profile folder (below) removes them.
 
 ## Is it safe to open a repo I don't trust?
 
 Opening a folder doesn't run anything in it. Markdown and HTML files are previewed without running their scripts,
-and a previewed page can't reach the rest of the app or other files. What can run code is what you start yourself:
+and a previewed file can't reach the rest of the app or your other files. One thing to know: an HTML file can still
+ask for images or styles from the web when you preview it, so whoever made it could see that it was opened, and from
+which IP address, as with opening it in a browser. A local HTML page opened in a browser tab (by your agent, say)
+runs its scripts like any web page, but can only read files in its own folder. What can run code is what you start
+yourself:
 a command you type in a terminal, or an agent you run there, which can do whatever it could in any terminal. Treat
 an untrusted repo's scripts and instructions (a README telling your agent what to do, for example) as you would
 anywhere else.
