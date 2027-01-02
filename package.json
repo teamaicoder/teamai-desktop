@@ -63,7 +63,8 @@
       "!**/*.map"
     ],
     "dmg": {
-      "artifactName": "${productName}-${version}-mac-${arch}.${ext}"
+      "artifactName": "${productName}-${version}-mac-${arch}.${ext}",
+      "sign": true
     },
     "publish": [
       {
