@@ -73,9 +73,9 @@ Follows Electron's standard two-process model with strict context isolation.
 - `main/handlers.js` — pure Node functions for fs, prefs, git, and PTY lifecycle. No Electron imports; dependencies are injected for testability.
 
 ### Preload (`preload.js`)
-- Exposes `window.api` to the renderer via `contextBridge`.
+- Exposes `window.api` to the renderer via `contextBridge`. The main window is sandboxed, so the preload uses no Node modules.
 - IPC channels are namespaced by domain: `fs:*`, `prefs:*`, `git:*`, `pty:*`, `md:*`, `dialog:*`.
-- Markdown rendering (`marked`) runs in the main process via `md:render` IPC.
+- Markdown rendering (`marked`) runs in the main process via `md:render` IPC, and the renderer filters the HTML before showing it.
 
 ### Renderer (`renderer/`)
 - Single-page app: `index.html` + `app.js` + `styles.css`. No framework, no bundler.

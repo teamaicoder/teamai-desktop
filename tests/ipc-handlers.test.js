@@ -87,12 +87,16 @@ describe('dependency smoke tests', () => {
     expect(() => require('marked')).not.toThrow();
   });
 
-  test('main.js webPreferences sets sandbox:false so preload can require Node modules', () => {
-    // Electron 31+ sandboxes preloads by default, blocking require('path'), require('os') etc.
-    // contextIsolation:true is the real security boundary — sandbox:false is needed for the preload.
+  test('the main window is sandboxed, and its preload loads nothing but electron', () => {
+    // A sandboxed preload can't require Node modules, so it must stay IPC-only.
+    // tests/ui/security.test.js checks the live window's settings too.
     const mainSrc = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
-    expect(mainSrc).toMatch(/sandbox\s*:\s*false/);
+    expect(mainSrc).not.toMatch(/sandbox\s*:\s*false/);
     expect(mainSrc).toMatch(/contextIsolation\s*:\s*true/);
+    expect(mainSrc).not.toMatch(/nodeIntegration\s*:\s*true/);
+    const preload = fs.readFileSync(path.join(__dirname, '..', 'preload.js'), 'utf8');
+    const requires = [...preload.matchAll(/require\(\s*['"]([^'"]+)['"]\s*\)/g)].map(m => m[1]);
+    expect(requires).toEqual(['electron']);
   });
 });
 
