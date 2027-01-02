@@ -102,6 +102,8 @@ Clicking a file in the tree opens it in a tab. Markdown files open rendered. HTM
 
 Browser and Chat + Preview tabs behave like a normal browser profile. Sign in to Microsoft 365, Google or any other site the usual way (including multi-factor prompts) and the sign-in is shared by every browser tab and kept across restarts. Sign-in windows that a site opens as a popup appear as a small window and close back into the page. Links that open a new tab open another browser tab in the same section.
 
+To sign out of everything at once, choose **View ▸ Clear Browser Data…**. It asks first, then deletes the cookies, saved site data and cache of every browser tab, Chat + Preview, Status board and Issues board. Your files, projects, tabs, the GitHub sign-in in the top bar and the Workbench tab are kept.
+
 The tabs present themselves as Chrome, because some sign-in pages refuse unfamiliar browsers. This session is separate from the Workbench tab's.
 
 ### Opening pages from a terminal

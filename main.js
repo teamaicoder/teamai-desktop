@@ -1304,6 +1304,35 @@ ipcMain.on('workbench:hide', event => {
   if (win && workbenchView) try { win.contentView.removeChildView(workbenchView); } catch {}
 });
 
+// View ▸ Clear Browser Data…: after asking, signs out of every site in the
+// app's browser tabs (the shared preview session: browser and Chat + Preview
+// tabs, Status boards, Issues boards) and deletes their cookies, site storage
+// and cache. Files, projects, tabs and the Workbench tab's own session are kept.
+const CLEAR_BROWSER_DATA_DETAIL =
+  "This signs you out of every site you've used in TeamAICoder's browser tabs, Chat + Preview, Status boards and Issues boards, " +
+  'and deletes their cookies, saved site data (local storage, databases, service workers) and cache.\n\n' +
+  "Not affected: your files, projects and open tabs, your GitHub sign-in in the top bar, the Workbench tab, and your system browser.";
+
+async function clearBrowserData(win) {
+  const { response } = await dialog.showMessageBox(win, {
+    type: 'warning',
+    buttons: ['Clear Browser Data', 'Cancel'],
+    defaultId: 1,
+    cancelId: 1,
+    message: 'Clear browser data?',
+    detail: CLEAR_BROWSER_DATA_DETAIL,
+  });
+  if (response !== 0) return false;
+  const ses = previewSession();
+  await ses.clearStorageData();
+  await ses.clearCache();
+  await ses.clearAuthCache();
+  for (const view of browserViewMap.values()) { try { view.webContents.reload(); } catch {} }
+  console.log('[main] cleared browser data (preview session)');
+  await dialog.showMessageBox(win, { type: 'info', buttons: ['OK'], message: 'Browser data cleared.', detail: 'Sites in the app\'s browser tabs will ask you to sign in again.' });
+  return true;
+}
+
 // Menu bar: Workbench → Set Workbench URL… / Reload Workbench
 function addWorkbenchMenu() {
   const menu = Menu.getApplicationMenu() || new Menu();
@@ -1319,6 +1348,11 @@ function addWorkbenchMenu() {
       accelerator: 'CmdOrCtrl+Shift+.',
       checked: loadPrefs(prefsPath).showHidden,
       click: item => sendToWindows('view:show-hidden', { on: item.checked }),
+    }));
+    view.submenu.append(new MenuItem({
+      id: 'view-clear-browser-data',
+      label: 'Clear Browser Data…',
+      click: (_item, win) => clearBrowserData(win || BrowserWindow.getAllWindows()[0]),
     }));
   }
   menu.append(new MenuItem({
