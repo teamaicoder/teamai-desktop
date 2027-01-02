@@ -1,0 +1,3 @@
+#!/bin/bash
+# A plain shell with a short prompt, so screenshots show no user or host name
+exec /bin/bash --noprofile --rcfile <(printf '%s\n' "PS1='\\[\\e[36m\\]tidepool\\[\\e[0m\\] \$ '" 'PROMPT_COMMAND=' "export PATH='$PATH'") -i

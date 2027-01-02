@@ -1,0 +1,44 @@
+name: Screenshots
+
+# Takes screenshots of the unsigned packaged app on macOS with a made-up
+# project, and keeps them as an artifact. Runs on PRs that change it.
+on:
+  pull_request:
+    paths: ['.github/workflows/screenshots.yml', '.github/screenshots/**']
+
+permissions:
+  contents: read
+
+jobs:
+  mac:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run setup
+      - name: Build the unsigned app
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+        run: npx electron-builder --mac dir --arm64 --publish never
+      - name: A made-up project
+        run: |
+          d="$HOME/tidepool"; mkdir -p "$d"; cd "$d"
+          printf '# Tidepool\n\nTide times for the beach, on one small page.\n\n- `index.html` shows today'"'"'s high and low tides\n- `npm test` checks the tide table parses\n\n## Next\n\n- [ ] Dark mode for early-morning checks\n' > README.md
+          printf '<!doctype html><meta charset="utf-8"><title>Tidepool</title><body style="font-family:system-ui;margin:3rem auto;max-width:28rem;color:#12324a"><h1>Tidepool</h1><p>Seal Cove · today</p><table style="width:100%%;font-size:1.2rem"><tr><th align=left>Low</th><td>05:42</td><td>0.4 m</td></tr><tr><th align=left>High</th><td>11:58</td><td>2.1 m</td></tr><tr><th align=left>Low</th><td>18:07</td><td>0.6 m</td></tr></table>\n' > index.html
+          printf '{ "name": "tidepool", "version": "0.1.0", "private": true, "scripts": { "test": "node -e \\"console.log(\x27ok: 3 tides\x27)\\"" } }\n' > package.json
+          git init -q && git -c user.name=Sam -c user.email=sam@example.com add -A && git -c user.name=Sam -c user.email=sam@example.com commit -qm init
+      - name: Take the screenshots
+        run: |
+          mkdir -p shots
+          node .github/screenshots/take.js "$PWD/dist/mac-arm64/TeamAICoder.app/Contents/MacOS/TeamAICoder" "$HOME/tidepool" "$PWD/shots"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mac-screenshots
+          path: shots/
+          retention-days: 7
