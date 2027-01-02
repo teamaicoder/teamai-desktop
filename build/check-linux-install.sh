@@ -47,15 +47,23 @@ grep -q "node-pty loaded OK" "$log" || { cat "$log"; fail "terminals unavailable
 ! grep -q "FATAL" "$log" || { cat "$log"; fail "Chromium reported a fatal error"; }
 echo "ok: starts from a clean home folder; terminals available"
 
-# 5. Renderers run sandboxed: in their own user namespace, with no --no-sandbox
+# 5. The sandbox is in use: the sandboxed zygote, which web pages' renderers
+#    are forked from, runs in its own user namespace. (The app's own window
+#    has webPreferences.sandbox false, by design, so its renderer alone
+#    carries --no-sandbox; web content in browser tabs is sandboxed.)
 main_pid=$(pgrep -fx /opt/TeamAICoder/teamaicoder | head -1)
 [ -n "$main_pid" ] || fail "main process not found"
-renderer_pid=$(pgrep -f '/opt/TeamAICoder/teamaicoder --type=renderer' | head -1)
-[ -n "$renderer_pid" ] || fail "no renderer process"
-! tr '\0' ' ' < /proc/"$renderer_pid"/cmdline | grep -q -- '--no-sandbox' || fail "renderer runs with --no-sandbox"
-[ "$(readlink /proc/"$main_pid"/ns/user)" != "$(readlink /proc/"$renderer_pid"/ns/user)" ] \
-  || fail "renderer shares the main process's user namespace: not sandboxed"
-echo "ok: renderer sandboxed in its own user namespace"
+zygote_pid=""
+for pid in $(pgrep -f '/opt/TeamAICoder/teamaicoder --type=zygote'); do
+  tr '\0' ' ' < /proc/"$pid"/cmdline | grep -q -- '--no-zygote-sandbox' && continue
+  zygote_pid=$pid
+  break
+done
+[ -n "$zygote_pid" ] || fail "no sandboxed zygote process"
+[ "$(readlink /proc/"$main_pid"/ns/user)" != "$(readlink /proc/"$zygote_pid"/ns/user)" ] \
+  || fail "the zygote shares the main process's user namespace: no sandbox"
+! grep -q -- '--no-sandbox' /proc/"$main_pid"/cmdline || fail "started with --no-sandbox"
+echo "ok: Chromium sandbox in use (zygote in its own user namespace)"
 
 kill "$runner" 2>/dev/null || true
 pkill -f /opt/TeamAICoder/teamaicoder 2>/dev/null || true
