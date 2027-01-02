@@ -3502,10 +3502,18 @@ function renderSectionIntro(el, sectionId, opts) {
     node.className = cls;
     node.textContent = text;
     el.appendChild(node);
+    return node;
   };
   add('h2', 'section-intro-heading', intro.heading);
   add('p', 'section-intro-purpose', intro.purpose);
   add('p', 'section-intro-now', intro.now);
+  if (intro.early) {
+    const p = add('p', 'section-intro-early', '');
+    const badge = document.createElement('span');
+    badge.className = 'early-badge';
+    badge.textContent = 'Early';
+    p.append(badge, ` ${intro.early}`);
+  }
   if (intro.notBuilt) add('p', 'section-intro-not-built', intro.notBuilt);
   if (intro.start) {
     add('p', 'section-intro-start', intro.start);
@@ -3521,10 +3529,56 @@ function renderSectionIntro(el, sectionId, opts) {
   }
 }
 
+// ── Early sections in the top bar ─────────────────────────────────────────
+// Phases whose own view isn't built yet: dimmed in place, or gathered under
+// one "Coming soon" entry (TacSections.EARLY_SECTIONS picks which)
+function layoutEarlySections() {
+  const { dimmed, soon } = window.TacSections.earlyLayout();
+  const navTab = id => document.querySelector(`.nav-tab[data-section="${id}"]`);
+  for (const id of dimmed) navTab(id)?.classList.add('early');
+  if (!soon.length) return;
+  for (const id of soon) navTab(id).hidden = true;
+  const btn = document.createElement('button');
+  btn.className = 'nav-tab nav-soon';
+  btn.id = 'nav-soon';
+  btn.type = 'button';
+  btn.textContent = 'Coming soon ▾';
+  navTab('build').after(btn);
+  const menu = document.createElement('div');
+  menu.className = 'nav-soon-menu';
+  menu.id = 'nav-soon-menu';
+  menu.hidden = true;
+  for (const id of soon) {
+    const item = document.createElement('button');
+    item.type = 'button';
+    item.className = 'nav-soon-item';
+    item.dataset.section = id;
+    const name = document.createElement('strong');
+    name.textContent = window.TacSections.SECTION_INFO[id].label;
+    const what = document.createElement('span');
+    what.textContent = window.TacSections.SECTION_INFO[id].purpose;
+    item.append(name, what);
+    item.addEventListener('click', () => { close(); navTab(id).click(); });
+    menu.appendChild(item);
+  }
+  document.body.appendChild(menu);
+  const close = () => { if (menu.hidden) return; menu.hidden = true; restoreNativeViews(); };
+  btn.addEventListener('click', () => {
+    if (!menu.hidden) { close(); return; }
+    const r = btn.getBoundingClientRect();
+    menu.style.top = `${Math.round(r.bottom + 4)}px`;
+    menu.style.left = `${Math.round(r.left)}px`;
+    hideNativeViews();
+    menu.hidden = false;
+  });
+  document.addEventListener('mousedown', e => { if (!e.target.closest('#nav-soon-menu') && !e.target.closest('#nav-soon')) close(); });
+}
+
 // ── Top-level navigation ──────────────────────────────────────────────────
 function initTopNav() {
   const tabs = document.querySelectorAll('.nav-tab');
   tabs.forEach(tab => { tab.title = window.TacSections.sectionTitle(tab.dataset.section); });
+  layoutEarlySections();
   renderSectionIntro(document.getElementById('empty-state'), 'build');
   tabs.forEach(tab => {
     tab.addEventListener('click', () => {
