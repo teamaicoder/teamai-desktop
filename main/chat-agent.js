@@ -1,5 +1,8 @@
 'use strict';
 
+const fs = require('fs');
+const path = require('path');
+
 // The chat agent in Issues: the user's own Claude Code, started beside an
 // app's board with a brief and fixed permissions. Built in main from prefs on
 // disk, never from page content. No Electron imports, so it is unit-tested
@@ -87,18 +90,56 @@ function shellQuote(s) {
   return `'${String(s).replace(/'/g, `'\\''`)}'`;
 }
 
+// The rules and brief live in files in the app's own data folder, written
+// afresh at every start: a terminal line is cut at 1024 characters on macOS,
+// and the rules are longer than that. The chat agent may not edit or replace
+// them (denied below, and outside the folder it works in), and nothing it does
+// survives into the next start.
+const SETTINGS_FILE = 'chat-settings.json';
+const BRIEF_FILE = 'chat-brief.txt';
+
+function chatSettings({ rulesDir, platform = process.platform }) {
+  const perms = chatPermissions();
+  const dir = path.resolve(rulesDir);
+  // Claude Code writes absolute paths in rules as //path
+  const own = ['Edit', 'Write', 'MultiEdit', 'NotebookEdit'].map(t => `${t}(/${dir}/**)`);
+  return {
+    permissions: { ...perms, deny: [...perms.deny, ...own] },
+    ...(platform === 'darwin' ? { sandbox: CHAT_SANDBOX } : {}),
+  };
+}
+
+// Writes this start's rules and brief into rulesDir (readable by this user
+// only) and returns their paths
+function writeChatFiles(rulesDir, { project, app, repos = [], boardUrl = null }, { platform = process.platform } = {}) {
+  fs.mkdirSync(rulesDir, { recursive: true, mode: 0o700 });
+  fs.chmodSync(rulesDir, 0o700);
+  const settingsFile = path.join(rulesDir, SETTINGS_FILE);
+  const briefFile = path.join(rulesDir, BRIEF_FILE);
+  for (const [file, text] of [
+    [settingsFile, `${JSON.stringify(chatSettings({ rulesDir, platform }), null, 2)}\n`],
+    [briefFile, `${chatBrief({ project, app, repos, boardUrl })}\n`],
+  ]) {
+    fs.rmSync(file, { force: true });   // a fresh file, never one left in its place
+    fs.writeFileSync(file, text, { mode: 0o600, flag: 'wx' });
+  }
+  return { settingsFile, briefFile };
+}
+
 // The command typed into the chat terminal
-// (brief: false leaves the brief out, so a test can check the permissions alone)
-function chatAgentCommand({ project, app, repos = [], boardUrl = null }, { brief = true, platform = process.platform } = {}) {
-  const settings = JSON.stringify({ permissions: chatPermissions(), ...(platform === 'darwin' ? { sandbox: CHAT_SANDBOX } : {}) });
+// (briefFile: null leaves the brief out, so a test can check the rules alone)
+function chatAgentCommand({ settingsFile, briefFile }) {
   return [
     'claude',
     '--permission-mode', 'manual',
     '--setting-sources', shellQuote(''),
-    '--settings', shellQuote(settings),
+    '--settings', shellQuote(settingsFile),
     '--strict-mcp-config',
-    ...(brief ? ['--append-system-prompt', shellQuote(chatBrief({ project, app, repos, boardUrl }))] : []),
+    ...(briefFile ? ['--append-system-prompt-file', shellQuote(briefFile)] : []),
   ].join(' ');
 }
 
-module.exports = { chatAgentCommand, chatBrief, chatPermissions, CHAT_SANDBOX, READ_SHELL_COMMANDS, READ_COMMANDS, REFUSED_COMMANDS, REFUSED_PATHS };
+module.exports = {
+  chatAgentCommand, writeChatFiles, chatSettings, chatBrief, chatPermissions,
+  CHAT_SANDBOX, READ_SHELL_COMMANDS, READ_COMMANDS, REFUSED_COMMANDS, REFUSED_PATHS,
+};

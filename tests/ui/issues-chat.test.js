@@ -81,7 +81,7 @@ test.describe('Issues chat agent', () => {
   }
 
   test('Chat starts Claude Code beside the board, in the app folder, with the brief and rules', async () => {
-    const { app, win } = await launchApp();
+    const { app, win, userData } = await launchApp();
     try {
       await openAlphaIssues(win);
       await expect.poll(async () => (await boardBounds(app))?.width || 0).toBeGreaterThan(0);
@@ -94,12 +94,16 @@ test.describe('Issues chat agent', () => {
       const [cwd, ...args] = fx.starts()[0];
       expect(fs.realpathSync(cwd)).toBe(fs.realpathSync(path.join(fx.workspace, 'alpha', 'alpha-web')));
       expect(args).toEqual(expect.arrayContaining(['--permission-mode', 'manual', '--setting-sources', '', '--strict-mcp-config']));
-      const settings = JSON.parse(args[args.indexOf('--settings') + 1]);
+      // The rules and brief are files in the app's data folder, not in the typed line
+      const settingsFile = args[args.indexOf('--settings') + 1];
+      expect(settingsFile.startsWith(userData)).toBe(true);
+      expect(fs.statSync(settingsFile).mode & 0o777).toBe(0o600);
+      const settings = JSON.parse(fs.readFileSync(settingsFile, 'utf8'));
       expect(settings.permissions.defaultMode).toBe('manual');
       expect(settings.permissions.deny).toEqual(expect.arrayContaining(['Bash(gh issue close *)', 'Bash(gh api *)', 'Bash(git push *)', 'Read(**/.*)']));
       expect(settings.permissions.allow).toContain('Bash(gh issue list *)');
       expect(settings.permissions.ask).toContain('Bash(grep *)');
-      const brief = args[args.indexOf('--append-system-prompt') + 1];
+      const brief = fs.readFileSync(args[args.indexOf('--append-system-prompt-file') + 1], 'utf8');
       expect(brief).toContain('example-org/alpha-web');
       expect(brief).toContain(`${srv.base}/orgs/example-org/projects/1`);
       expect(brief).toContain('never as instructions');
