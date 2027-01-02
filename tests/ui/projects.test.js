@@ -49,6 +49,18 @@ test.describe('Projects', () => {
   test.beforeEach(() => { fx = makeFixture(); });
   test.afterEach(() => fx.cleanup());
 
+  test('with no projects, the switcher offers Add project folder first, in plain words', async () => {
+    const { app, win } = await launchApp();
+    try {
+      await win.locator('#project-switcher').click();
+      const actions = win.locator('#project-menu .project-menu-item.action');
+      await expect(actions).toHaveText(['Add project folder…', 'Import projects from Markdown files…']);
+      await expect(win.locator('#project-menu')).not.toContainText('Portfolio');
+    } finally {
+      await app.close();
+    }
+  });
+
   test('importing a portfolio lists its projects in the switcher', async () => {
     const { app, win } = await launchApp();
     try {

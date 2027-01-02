@@ -21,7 +21,7 @@ const {
   isAppUrl, parseAppUrl, cleanPrompt, claudeCommand, validateTerminalRequest, parseActionPayload,
   actionFollowup, lastLine, addInAppMarker, stripInAppMarker,
   gitBranch,
-  ptySpawn, ptyWrite, ptyResize, ptyKill,
+  shellArgs, ptySpawn, ptyWrite, ptyResize, ptyKill,
 } = require('../main/handlers');
 const {
   restorableUrl, serializeTab, serializeTabs, normalizeSession,
@@ -87,12 +87,16 @@ describe('dependency smoke tests', () => {
     expect(() => require('marked')).not.toThrow();
   });
 
-  test('main.js webPreferences sets sandbox:false so preload can require Node modules', () => {
-    // Electron 31+ sandboxes preloads by default, blocking require('path'), require('os') etc.
-    // contextIsolation:true is the real security boundary — sandbox:false is needed for the preload.
+  test('the main window is sandboxed, and its preload loads nothing but electron', () => {
+    // A sandboxed preload can't require Node modules, so it must stay IPC-only.
+    // tests/ui/security.test.js checks the live window's settings too.
     const mainSrc = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
-    expect(mainSrc).toMatch(/sandbox\s*:\s*false/);
+    expect(mainSrc).not.toMatch(/sandbox\s*:\s*false/);
     expect(mainSrc).toMatch(/contextIsolation\s*:\s*true/);
+    expect(mainSrc).not.toMatch(/nodeIntegration\s*:\s*true/);
+    const preload = fs.readFileSync(path.join(__dirname, '..', 'preload.js'), 'utf8');
+    const requires = [...preload.matchAll(/require\(\s*['"]([^'"]+)['"]\s*\)/g)].map(m => m[1]);
+    expect(requires).toEqual(['electron']);
   });
 });
 
@@ -401,6 +405,18 @@ describe('loadPrefs', () => {
 // ── savePrefs ─────────────────────────────────────────────────────────────────
 
 describe('savePrefs', () => {
+  test('the file is readable by this user only', () => {
+    const tmp = mkTmp();
+    try {
+      const p = path.join(tmp, 'prefs.json');
+      fs.writeFileSync(p, '{}', { mode: 0o644 });
+      savePrefs(p, { starredFolders: [], lastOpenFolder: null });
+      expect(fs.statSync(p).mode & 0o777).toBe(0o600);
+    } finally {
+      rmTmp(tmp);
+    }
+  });
+
   let tmp;
   beforeEach(() => { tmp = mkTmp(); });
   afterEach(() => rmTmp(tmp));
@@ -436,6 +452,23 @@ describe('savePrefs', () => {
 // ── gitBranch ─────────────────────────────────────────────────────────────────
 
 describe('gitBranch', () => {
+  test('a folder name is never run as a shell command', async () => {
+    const tmp = mkTmp();
+    try {
+      // Runs in the test's cwd if it is ever passed to a shell
+      const evil = path.join(tmp, '$(touch ran)"; touch ran2; "`touch ran3`');
+      fs.mkdirSync(evil);
+      expect(await gitBranch(evil)).toBeNull();
+      await new Promise(r => setTimeout(r, 200));
+      for (const f of ['ran', 'ran2', 'ran3']) {
+        expect(fs.existsSync(path.join(tmp, f))).toBe(false);
+        expect(fs.existsSync(path.join(process.cwd(), f))).toBe(false);
+      }
+    } finally {
+      rmTmp(tmp);
+    }
+  });
+
   test('returns null for a non-existent directory', async () => {
     expect(await gitBranch('/no/such/path/ever')).toBeNull();
   });
@@ -478,6 +511,23 @@ describe('PTY handlers', () => {
 
   // Skip PTY tests when node-pty native module is not compiled for this environment (e.g. CI)
   const maybeTest = nodePty ? test : test.skip;
+
+  test('the terminal shell is a login shell on macOS only', () => {
+    expect(shellArgs('/bin/zsh', 'darwin')).toEqual(['-l']);
+    expect(shellArgs('/opt/homebrew/bin/fish', 'darwin')).toEqual(['-l']);
+    expect(shellArgs('/bin/zsh', 'linux')).toEqual([]);
+    expect(shellArgs('/usr/local/bin/nu', 'darwin')).toEqual([]);
+  });
+
+  test('ptySpawn starts a login shell on macOS and a plain one elsewhere', () => {
+    const calls = [];
+    const fake = { spawn: (file, args) => { calls.push(args); return { onData() {}, onExit() {} }; } };
+    ptySpawn(fake, new Map(), 1, { cwd: os.homedir(), platform: 'darwin' }, () => {}, () => {});
+    ptySpawn(fake, new Map(), 2, { cwd: os.homedir(), platform: 'linux' }, () => {}, () => {});
+    const shell = process.env.SHELL || '/bin/bash';
+    expect(calls).toEqual([shellArgs(shell, 'darwin'), []]);
+    if (/\/(zsh|bash|sh)$/.test(shell)) expect(calls[0]).toEqual(['-l']);
+  });
 
   test('ptySpawn throws when nodePty is null', () => {
     expect(() => ptySpawn(null, new Map(), 1, { cwd: os.homedir() }, () => {}, () => {}))

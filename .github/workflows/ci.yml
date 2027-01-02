@@ -30,7 +30,7 @@ jobs:
 
   test:
     runs-on: macos-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
 
@@ -57,6 +57,14 @@ jobs:
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
         run: npm run dist
+
+      # The same UI tests against the packaged app, which loads the window from
+      # app.asar: catches anything that works from source but not once packaged
+      - name: UI tests on the packaged app
+        timeout-minutes: 12
+        run: |
+          app=$(ls -d dist/mac-arm64/TeamAICoder.app dist/mac/TeamAICoder.app 2>/dev/null | head -1)
+          TAC_EXECUTABLE="$PWD/$app/Contents/MacOS/TeamAICoder" npx playwright test
 
       - name: Upload test artifacts on failure
         if: failure()

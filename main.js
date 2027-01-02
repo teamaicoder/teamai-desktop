@@ -17,6 +17,7 @@ const {
   ptySpawn, ptyWrite, ptyResize, ptyKill,
 } = require('./main/handlers');
 const { applyPtyInfo, isClaudeCommand, parseLsofCwd } = require('./renderer/session');
+const { fileRequestAllowed, appScriptAllowed, permissionAllowed, statusPageTrusted } = require('./main/web-guards');
 const net = require('net');
 const os = require('os');
 const { execFile, execFileSync } = require('child_process');
@@ -29,7 +30,10 @@ const TEST_OFFSCREEN = IS_TEST && process.platform === 'linux';
 // Tests point userData at a temp dir so they never touch real preferences or sessions
 if (IS_TEST && process.env.TAC_USER_DATA) app.setPath('userData', process.env.TAC_USER_DATA);
 
-if (!IS_TEST && !app.isPackaged && process.env.NODE_ENV !== 'production') {
+// `npm run dev` passes --dev: hot reload and DevTools. `npm start` runs without them.
+const IS_DEV = !IS_TEST && !app.isPackaged && process.argv.includes('--dev');
+
+if (IS_DEV) {
   try {
     require('electron-reload')(__dirname, {
       electron: require('electron'),
@@ -103,7 +107,7 @@ function createWindow() {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,  // renderer JS cannot access Node — the real security boundary
       nodeIntegration: false,
-      sandbox: false,           // preload needs require('path'), require('os'), require('marked')
+      sandbox: true,            // the preload uses only contextBridge and ipcRenderer; tests/ui/security.test.js checks this
     },
   });
 
@@ -127,17 +131,38 @@ function createWindow() {
   });
   win.webContents.on('did-finish-load', () => console.log('[main] renderer finished loading'));
 
-  // Block any attempt to navigate away from index.html (e.g. clicking an unhandled link)
+  // Never navigate away from index.html. A web link (such as the install link
+  // in Build's intro) opens in the system browser instead.
   win.webContents.on('will-navigate', (e, url) => {
     const indexUrl = `file://${path.join(__dirname, 'renderer', 'index.html')}`;
     if (!url.startsWith(indexUrl)) {
       console.log(`[main] blocked navigation to ${url}`);
       e.preventDefault();
+      openExternalIfWeb(url);
+    }
+  });
+
+  // No frame may load in this window except an HTML file the user opened in a
+  // preview tab (preview:allow-frame). Markdown and other file content is
+  // shown here too, so this stops a frame reaching window.api.
+  // The main window never opens other windows: web links go to the system
+  // browser, everything else (including links in an HTML preview) is dropped
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    console.log(`[main] blocked window.open ${url}`);
+    openExternalIfWeb(url);
+    return { action: 'deny' };
+  });
+
+  win.webContents.on('will-frame-navigate', details => {
+    if (details.isMainFrame) return;
+    if (!isAllowedPreviewFrame(details.url)) {
+      console.log(`[main] blocked frame ${details.url}`);
+      details.preventDefault();
     }
   });
 
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
-  if (!IS_TEST && !app.isPackaged) win.webContents.openDevTools({ mode: 'detach' });
+  if (IS_DEV) win.webContents.openDevTools({ mode: 'detach' });
 }
 
 // ── Open-in-preview socket ────────────────────────────────────────────────────
@@ -198,8 +223,30 @@ app.whenReady().then(() => {
   // The packaged app takes its icon from the bundle; when run from source, set the Dock icon here
   if (process.platform === 'darwin' && !app.isPackaged) app.dock.setIcon(path.join(__dirname, 'build', 'icon.png'));
   addWorkbenchMenu();
+  guardAppSession();
   createWindow();
 });
+
+// Every session refuses permission requests it doesn't need
+function denyPermissions(ses) {
+  ses.setPermissionRequestHandler((_wc, permission, callback) => {
+    const ok = permissionAllowed(permission);
+    if (!ok) console.log(`[main] refused permission ${permission}`);
+    callback(ok);
+  });
+  ses.setPermissionCheckHandler((_wc, permission) => permissionAllowed(permission));
+}
+
+// The main window's session: only the app's own scripts run in it
+function guardAppSession() {
+  const ses = session.defaultSession;
+  denyPermissions(ses);
+  ses.webRequest.onBeforeRequest({ urls: ['file://*/*'] }, (details, callback) => {
+    const cancel = details.resourceType === 'script' && !appScriptAllowed(details.url, __dirname);
+    if (cancel) console.log(`[main] blocked script ${details.url}`);
+    callback({ cancel });
+  });
+}
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
 app.on('activate', () => {
   if (BrowserWindow.getAllWindows().length === 0) { rendererReady = false; createWindow(); }
@@ -208,9 +255,33 @@ app.on('activate', () => {
 // ── Markdown (in main so marked never touches the renderer/preload context) ──
 
 ipcMain.handle('md:render', (_, text) => {
-  if (!marked) return `<pre>${text}</pre>`;
+  if (typeof text !== 'string') return '';
+  if (!marked) return '';
   return marked.parse(text, { breaks: true });
 });
+
+ipcMain.on('app:homedir', event => { event.returnValue = app.getPath('home'); });
+
+// HTML files the user has opened in a preview tab, the only frames the main
+// window may load. The preview iframe is sandboxed without scripts.
+const previewFrames = new Set();
+
+ipcMain.handle('preview:allow-frame', (_, filePath) => {
+  if (typeof filePath !== 'string' || !path.isAbsolute(filePath)) return false;
+  if (!/\.html?$/i.test(filePath)) return false;
+  previewFrames.add(path.resolve(filePath));
+  return true;
+});
+
+function isAllowedPreviewFrame(url) {
+  try {
+    const u = new URL(url);
+    if (u.protocol !== 'file:') return false;
+    return previewFrames.has(path.resolve(require('url').fileURLToPath(u)));
+  } catch {
+    return false;
+  }
+}
 
 // ── File system ───────────────────────────────────────────────────────────────
 
@@ -238,12 +309,12 @@ console.log('[main] prefs path:', prefsPath);
 
 ipcMain.handle('prefs:load', () => {
   const result = loadPrefs(prefsPath);
-  console.log('[main] prefs:load →', JSON.stringify(result));
+  console.log('[main] prefs:load');
   return result;
 });
 
 ipcMain.handle('prefs:save', (_, data) => {
-  console.log('[main] prefs:save', JSON.stringify(data));
+  console.log('[main] prefs:save');
   try { savePrefs(prefsPath, data); }
   catch (e) { console.error('[main] prefs:save failed:', e.message); }
 });
@@ -264,8 +335,8 @@ ipcMain.handle('projects:import', async (event, { portfolioDir, workspaceRoot, e
   const win = BrowserWindow.fromWebContents(event.sender);
   if (pick || !portfolioDir) {
     const res = await dialog.showOpenDialog(win, {
-      title: 'Choose your portfolio folder',
-      message: 'The folder of project files (<slug>.md), or the repo that contains portfolio/',
+      title: 'Choose your folder of project files',
+      message: 'A folder with one <slug>.md file per project. To add one repo, use Add project folder instead.',
       defaultPath: portfolioDir || defaultWorkspaceRoot(),
       properties: ['openDirectory'],
     });
@@ -758,6 +829,15 @@ function previewSession() {
   if (!previewSessionReady) {
     previewSessionReady = true;
     ses.setUserAgent(chromeUserAgent(ses.getUserAgent()));
+    denyPermissions(ses);
+    // A local page may load files from its own folder, not others on the disk
+    ses.webRequest.onBeforeRequest({ urls: ['file://*/*'] }, (details, callback) => {
+      if (details.resourceType === 'mainFrame') return callback({});
+      const page = details.webContents ? details.webContents.getURL() : '';
+      const cancel = !fileRequestAllowed(details.url, page, os.homedir());
+      if (cancel) console.log(`[main] blocked file request ${details.url}`);
+      callback({ cancel });
+    });
     // Google sign-in blocks embedded Chromium; present as Firefox there
     ses.webRequest.onBeforeSendHeaders({ urls: FIREFOX_SIGN_IN_URLS }, (details, callback) => {
       callback({ requestHeaders: signInRequestHeaders(details.requestHeaders) });
@@ -788,7 +868,7 @@ function previewWebPreferences() {
 function handlePreviewWindowOpen(contents, parentWin, onNewTab, homeSection = null) {
   guardAppLinks(contents, homeSection);
   contents.setWindowOpenHandler(details => {
-    if (handleAppUrl(details.url, homeSection)) return { action: 'deny' };
+    if (handleAppUrl(details.url, trustedHomeSection(contents, homeSection))) return { action: 'deny' };
     if (windowOpenTarget(details) === 'tab') {
       onNewTab(details.url);
       return { action: 'deny' };
@@ -809,6 +889,14 @@ function handlePreviewWindowOpen(contents, parentWin, onNewTab, homeSection = nu
   });
 }
 
+// The Status section a view's teamaicoder:// links act for: only while it shows
+// the board (a local page, or a page on the configured board's site)
+function trustedHomeSection(contents, homeSection) {
+  if (!homeSection) return null;
+  const cfg = loadPrefs(prefsPath).sectionHome[homeSection];
+  return statusPageTrusted(contents.getURL(), cfg && cfg.page) ? homeSection : null;
+}
+
 // teamaicoder:// navigations (links, GET forms) never leave the page: a Status
 // view acts on them, any other view drops them. In a Status view, file://
 // links get the in-app marker.
@@ -817,7 +905,7 @@ function guardAppLinks(contents, homeSection) {
     const { url, isMainFrame } = details;
     if (isAppUrl(url)) {
       details.preventDefault();
-      handleAppUrl(url, isMainFrame ? homeSection : null);
+      handleAppUrl(url, isMainFrame ? trustedHomeSection(contents, homeSection) : null);
       return;
     }
     if (homeSection && isMainFrame) {
@@ -945,6 +1033,7 @@ function getWorkbenchView() {
   workbenchView = new WebContentsView({
     webPreferences: { nodeIntegration: false, contextIsolation: true, partition: 'persist:workbench' },
   });
+  denyPermissions(workbenchView.webContents.session);
   const wc = workbenchView.webContents;
 
   // Links that leave the dashboard open in the system browser, not inside the app
@@ -1016,9 +1105,9 @@ function addWorkbenchMenu() {
   menu.append(new MenuItem({
     label: 'Projects',
     submenu: [
-      { id: 'projects-import', label: 'Import from Portfolio…', click: () => sendToWindows('projects:command', { type: 'import' }) },
-      { id: 'projects-reimport', label: 'Re-import Projects', click: () => sendToWindows('projects:command', { type: 'reimport' }) },
       { id: 'projects-add-folder', label: 'Add Project Folder…', click: () => sendToWindows('projects:command', { type: 'add-folder' }) },
+      { id: 'projects-import', label: 'Import Projects from Markdown Files…', click: () => sendToWindows('projects:command', { type: 'import' }) },
+      { id: 'projects-reimport', label: 'Re-import Projects', click: () => sendToWindows('projects:command', { type: 'reimport' }) },
     ],
   }));
   Menu.setApplicationMenu(menu);

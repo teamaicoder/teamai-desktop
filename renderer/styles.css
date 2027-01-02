@@ -1108,3 +1108,12 @@ html, body { height: 100%; overflow: hidden; font-family: -apple-system, BlinkMa
 .section-intro-purpose { color: var(--color-on-surface); }
 .section-intro-now { font-size: 13px; }
 .section-intro-not-built { font-size: 13px; font-style: italic; }
+.section-intro-link { color: var(--color-primary); text-decoration: underline; font-weight: 600; }
+.section-intro-start {
+  margin-top: 20px;
+  padding: 10px 14px;
+  font-size: 13px;
+  color: var(--color-on-surface);
+  background: var(--color-surface-variant);
+  border-radius: 6px;
+}

@@ -6,7 +6,7 @@ const os = require('os');
 const { pathToFileURL } = require('url');
 const { normalizeSession } = require('../renderer/session');
 const { normalizeBoardUrl } = require('../renderer/boards');
-const { exec } = require('child_process');
+const { execFile } = require('child_process');
 
 // ── File system ───────────────────────────────────────────────────────────────
 
@@ -123,7 +123,9 @@ function loadPrefs(prefsPath) {
 
 function savePrefs(prefsPath, data) {
   fs.mkdirSync(path.dirname(prefsPath), { recursive: true });
-  fs.writeFileSync(prefsPath, JSON.stringify(data, null, 2));
+  // Holds folder paths, page URLs and commands: readable by this user only
+  fs.writeFileSync(prefsPath, JSON.stringify(data, null, 2), { mode: 0o600 });
+  fs.chmodSync(prefsPath, 0o600);
 }
 
 // ── Preview browser ───────────────────────────────────────────────────────────
@@ -371,7 +373,7 @@ function mergeProjects(existing, imported) {
 function importProjects({ portfolioDir, workspaceRoot, existing }) {
   const imported = readPortfolio(portfolioDir);
   if (!imported.length) {
-    throw new Error(`No project files found in ${portfolioDir}. A portfolio is a folder of <slug>.md files with a title or repos in their frontmatter, or a repo containing portfolio/. To add a single project, use Add Project Folder.`);
+    throw new Error(`No project files found in ${portfolioDir}. Choose a folder with one <slug>.md file per project, each with a title or repos in its frontmatter (or a repo with such a folder named portfolio/). To add one repo, use Add project folder instead.`);
   }
   const resolved = resolveProjects(imported, scanWorkspace(workspaceRoot), workspaceRoot);
   return mergeProjects(existing, resolved);
@@ -847,7 +849,7 @@ function parseOpenRequest(line) {
 
 function gitBranch(dirPath) {
   return new Promise(resolve => {
-    exec(`git -C "${dirPath}" rev-parse --abbrev-ref HEAD`, (err, stdout) => {
+    execFile('git', ['-C', String(dirPath), 'rev-parse', '--abbrev-ref', 'HEAD'], (err, stdout) => {
       resolve(err ? null : (stdout.trim() || null));
     });
   });
@@ -858,13 +860,22 @@ function gitBranch(dirPath) {
 // ptySpawn / ptyWrite / ptyResize / ptyKill accept the ptys Map and nodePty
 // explicitly so tests can inject mocks and inspect state without electron.
 
-function ptySpawn(nodePty, ptys, seq, { cwd, cols = 80, rows = 24, env = {} }, onData, onExit) {
+// On macOS the terminal shell is a login shell, as in Terminal.app and iTerm.
+// An app opened from Finder gets a bare PATH, and Homebrew (and so a
+// Homebrew or npm-installed `claude`) is added in ~/.zprofile, which only a
+// login shell reads.
+function shellArgs(shell, platform = process.platform) {
+  if (platform !== 'darwin') return [];
+  return /(^|\/)(zsh|bash|sh|fish|ksh|tcsh|csh)$/.test(shell) ? ['-l'] : [];
+}
+
+function ptySpawn(nodePty, ptys, seq, { cwd, cols = 80, rows = 24, env = {}, platform = process.platform }, onData, onExit) {
   if (!nodePty) throw new Error('node-pty is not installed. Run: npm run setup');
 
   const id = String(seq);
   const shell = process.env.SHELL || (process.platform === 'win32' ? 'cmd.exe' : '/bin/bash');
 
-  const pty = nodePty.spawn(shell, [], {
+  const pty = nodePty.spawn(shell, shellArgs(shell, platform), {
     name: 'xterm-256color',
     cols,
     rows,
@@ -910,5 +921,5 @@ module.exports = {
   isAppUrl, parseAppUrl, cleanPrompt, claudeCommand, validateTerminalRequest, parseActionPayload,
   actionFollowup, lastLine, addInAppMarker, stripInAppMarker,
   gitBranch,
-  ptySpawn, ptyWrite, ptyResize, ptyKill,
+  shellArgs, ptySpawn, ptyWrite, ptyResize, ptyKill,
 };

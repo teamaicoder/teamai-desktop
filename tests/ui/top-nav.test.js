@@ -93,6 +93,26 @@ test.describe('top-level navigation', () => {
     const intro = win.locator('#empty-state');
     await expect(intro.locator('.section-intro-heading')).toHaveText('3. Build');
     await expect(intro.locator('.section-intro-not-built')).toHaveText('Not built yet: an overview of every running agent.');
+    await expect(intro.locator('.section-intro-start')).toContainText('Projects ▸ Add project folder');
+    await expect(intro.locator('.section-intro-start a')).toHaveAttribute('href', 'https://code.claude.com/docs/en/setup');
+  });
+
+  test('the install link in Build opens in the system browser, and the app stays put', async () => {
+    await app.evaluate(({ shell }) => {
+      global.__opened = [];
+      shell.openExternal = async url => { global.__opened.push(url); };
+    });
+    // A DOM click: Playwright's click() would wait for a navigation that main cancels
+    await win.locator('#empty-state .section-intro-start a').evaluate(a => a.click());
+    await expect.poll(() => app.evaluate(() => global.__opened)).toEqual(['https://code.claude.com/docs/en/setup']);
+    // Read the page through Electron: after a cancelled navigation Playwright's
+    // page handle no longer sees the document, though the window still shows it
+    const page = await app.evaluate(({ BrowserWindow }) => {
+      const wc = BrowserWindow.getAllWindows()[0].webContents;
+      return wc.executeJavaScript("[location.pathname, document.querySelector('#empty-state .section-intro-heading').textContent]");
+    });
+    expect(page[0]).toMatch(/renderer\/index\.html$/);
+    expect(page[1]).toBe('3. Build');
   });
 
   test('each section shows a plain intro, not a mock-up, when nothing is open', async () => {
