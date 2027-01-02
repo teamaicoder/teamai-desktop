@@ -94,13 +94,26 @@
           <button class="workbench-btn" id="issues-reload" title="Reload">Reload</button>
           <button class="workbench-btn" id="issues-external" title="Open in system browser">Open in browser</button>
           <button class="workbench-btn" id="issues-set" title="Set this app's board">Change board&#8230;</button>
+          <button class="workbench-btn" id="issues-chat-btn" title="Ask Claude Code about this app's issues">Chat</button>
         </div>
+        <div class="issues-body">
         <div class="workbench-host" id="issues-host">
           <div class="workbench-error issues-empty" id="issues-empty" hidden>
             <h2 id="issues-empty-title"></h2>
             <p id="issues-empty-detail"></p>
             <button class="workbench-btn primary" id="issues-empty-action" hidden></button>
           </div>
+        </div>
+        <!-- The chat agent: the user's own Claude Code beside the board -->
+        <div class="issues-chat" id="issues-chat" hidden>
+          <div class="issues-chat-bar">
+            <span class="issues-chat-title" id="issues-chat-title"></span>
+            <span class="issues-chat-rules">Reads freely · asks before any change · never closes, deletes or merges</span>
+            <button class="issues-chat-close" id="issues-chat-close" title="Close the chat">&times;</button>
+          </div>
+          <div class="issues-chat-note" id="issues-chat-note" hidden></div>
+          <div class="terminal-container" id="issues-chat-term"></div>
+        </div>
         </div>
       </div>
 

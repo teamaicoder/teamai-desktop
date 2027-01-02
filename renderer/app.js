@@ -3273,7 +3273,7 @@ function renderProjectRepos(container) {
 // prefs.issueBoards[<slug>][<app>], and the app last shown in
 // prefs.issuesApp[<slug>]. The board is a preview view, so it uses the GitHub
 // sign-in shared by every browser tab; nothing here holds a GitHub token.
-const issues = { viewId: null, creating: null, loadedUrl: null, dialogOpen: false };
+const issues = { viewId: null, creating: null, loadedUrl: null, dialogOpen: false, chat: null };
 
 function isIssuesActive() {
   return document.getElementById('section-issues').classList.contains('active');
@@ -3350,6 +3350,11 @@ async function renderIssues() {
   document.getElementById('issues-external').disabled = !url;
   document.getElementById('issues-set').hidden = !app;
   document.getElementById('issues-set').textContent = url ? 'Change board…' : 'Set board…';
+  // A chat belongs to one project: choosing another project ends it
+  if (issues.chat && issues.chat.slug !== p?.slug) { closeIssuesChat(); return; }
+  const chatBtn = document.getElementById('issues-chat-btn');
+  chatBtn.hidden = !app;
+  chatBtn.classList.toggle('on', !!issues.chat);
   if (!url) {
     document.getElementById('issues-back').disabled = true;
     document.getElementById('issues-forward').disabled = true;
@@ -3461,10 +3466,73 @@ function openBoardDialog(app = currentIssuesApp()) {
   });
 }
 
+// ── Chat agent in Issues ──────────────────────────────────────────────────
+// Chat opens the user's own Claude Code beside the board, in the app's folder,
+// started by main with a brief and fixed rules (main/chat-agent.js). One chat
+// at a time; the board takes the rest of the width.
+async function openIssuesChat(app = currentIssuesApp()) {
+  const p = activeProject();
+  if (!p || !app || issues.chat) return;
+  issues.chat = { slug: p.slug, app, ptyId: null };
+  const pane = document.getElementById('issues-chat');
+  const note = document.getElementById('issues-chat-note');
+  const termEl = document.getElementById('issues-chat-term');
+  document.getElementById('issues-chat-title').textContent = `Chat · ${app}`;
+  pane.hidden = false;
+  note.hidden = true;
+  termEl.replaceChildren();
+  const res = await window.api.issuesChatCommand(p.slug, app);
+  if (!res.ok) {
+    note.textContent = res.error;
+    note.hidden = false;
+    issues.chat = { slug: p.slug, app, ptyId: null };
+    renderIssues();
+    return;
+  }
+  const spawned = await spawnPty(res.cwd);
+  if (!spawned) { note.textContent = "Couldn't start a terminal."; note.hidden = false; return; }
+  issues.chat = { slug: p.slug, app, ptyId: spawned.ptyId };
+  attachTerminal(termEl, spawned.ptyId);
+  window.api.ptyWrite(spawned.ptyId, `${res.command}\r`);
+  requestAnimationFrame(() => terminals.get(spawned.ptyId)?.term.focus());
+  renderIssues();
+}
+
+function closeIssuesChat() {
+  const chat = issues.chat;
+  issues.chat = null;
+  if (chat && chat.ptyId != null) {
+    window.api.ptyKill(chat.ptyId);
+    const ti = terminals.get(chat.ptyId);
+    if (ti) { try { ti.term.dispose(); } catch { } }
+    terminals.delete(chat.ptyId);
+  }
+  document.getElementById('issues-chat').hidden = true;
+  document.getElementById('issues-chat-term').replaceChildren();
+  renderIssues();
+}
+
 function initIssues() {
+  document.getElementById('issues-chat-btn').addEventListener('click', () => (issues.chat ? closeIssuesChat() : openIssuesChat()));
+  document.getElementById('issues-chat-close').addEventListener('click', closeIssuesChat);
+  // The board's native view follows the host as the chat opens and closes
+  new ResizeObserver(() => positionIssues()).observe(document.getElementById('issues-host'));
   document.getElementById('issues-app').addEventListener('change', async e => {
     const p = activeProject();
     if (!p) return;
+    // A chat is about one app: switching app asks before restarting it there
+    const chosen = e.target.value;
+    if (issues.chat && issues.chat.app !== chosen) {
+      if (!window.confirm(`Restart the chat for ${chosen}? The chat for ${issues.chat.app} will end.`)) {
+        e.target.value = currentIssuesApp();
+        return;
+      }
+      state.prefs.issuesApp = { ...(state.prefs.issuesApp || {}), [p.slug]: chosen };
+      await savePrefs();
+      closeIssuesChat();
+      openIssuesChat(chosen);
+      return;
+    }
     state.prefs.issuesApp = { ...(state.prefs.issuesApp || {}), [p.slug]: e.target.value };
     await savePrefs();
     renderIssues();

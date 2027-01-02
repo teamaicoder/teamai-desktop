@@ -18,6 +18,7 @@ const {
 } = require('./main/handlers');
 const { applyPtyInfo, isClaudeCommand, parseLsofCwd } = require('./renderer/session');
 const { fileRequestAllowed, appScriptAllowed, permissionAllowed, statusPageTrusted } = require('./main/web-guards');
+const { chatAgentCommand } = require('./main/chat-agent');
 const net = require('net');
 const os = require('os');
 const { execFile, execFileSync } = require('child_process');
@@ -411,6 +412,24 @@ function watchAppsFile(file) {
 
 // Where each section opens for a project (its conventional sub-folder, else
 // the project folder). Looked up by slug in prefs on disk.
+// The Issues chat agent for one app: its folder and the command that starts
+// Claude Code there. Built from prefs on disk, never from page content.
+// → { ok: true, cwd, command } or { ok: false, error }
+ipcMain.handle('issues:chat-command', (event, { slug, app } = {}) => {
+  const prefs = loadPrefs(prefsPath);
+  const project = prefs.projects.find(p => p.slug === slug);
+  if (!project) return { ok: false, error: 'Choose a project first.' };
+  const entry = loadProjectApps(project).apps.find(a => a.name === app);
+  const folder = entry && entry.paths.find(p => p.exists);
+  if (!folder) return { ok: false, error: `${app} has no folder on this computer, so the chat has nowhere to start.` };
+  const repos = (project.repos || []).map(r => r.repo).filter(r => typeof r === 'string' && r.includes('/'));
+  const own = repos.filter(r => r.split('/')[1] === app);
+  const boardUrl = (prefs.issueBoards[slug] || {})[app] || null;
+  const command = chatAgentCommand({ project: project.title || slug, app, repos: own.length ? own : repos, boardUrl });
+  console.log(`[main] issues:chat-command ${slug}/${app} cwd="${folder.path}"`);
+  return { ok: true, cwd: folder.path, command };
+});
+
 ipcMain.handle('projects:section-folders', (event, { slug } = {}) => {
   const project = loadPrefs(prefsPath).projects.find(p => p.slug === slug);
   return project && project.root ? sectionStartFolders(project.root) : null;

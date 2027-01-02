@@ -1111,6 +1111,17 @@ html, body { height: 100%; overflow: hidden; font-family: -apple-system, BlinkMa
 .issues-app[hidden] { display: none; }
 .issues-toolbar .workbench-btn:disabled { opacity: 0.4; cursor: default; }
 .issues-toolbar .workbench-btn[hidden] { display: none; }
+.issues-toolbar #issues-chat-btn.on { background: var(--color-primary); color: #fff; }
+.issues-body { flex: 1; min-height: 0; display: flex; }
+.issues-body .workbench-host { flex: 1; min-width: 0; }
+.issues-chat { flex: 0 0 40%; min-width: 280px; display: flex; flex-direction: column; background: #1e1e1e; border-left: 5px solid var(--color-border); }
+.issues-chat[hidden] { display: none; }
+.issues-chat .terminal-container { flex: 1; min-height: 0; }
+.issues-chat-bar { display: flex; align-items: center; gap: 10px; padding: 6px 10px; background: #2b2f36; color: #e6e6e6; font-size: 12px; }
+.issues-chat-title { font-weight: 600; }
+.issues-chat-rules { flex: 1; color: #aab4bd; }
+.issues-chat-close { border: 0; background: none; color: #e6e6e6; font-size: 16px; cursor: pointer; }
+.issues-chat-note { padding: 10px; color: #f0c674; font-size: 12px; }
 .issues-empty p { max-width: 460px; }
 .board-dialog .hint { font-size: 12px; color: var(--color-on-surface-muted); }
 
