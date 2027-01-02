@@ -283,7 +283,7 @@ function renderSidebarHeader() {
   const dir = state.currentDir;
   const canGoUp = dir && state.rootDir && dir !== state.rootDir;
   const starred = dir && isStarred(dir);
-  const name = dir ? window.api.basename(dir) : 'Files';
+  const name = dir ? TacPaths.basename(dir) : 'Files';
 
   const header = document.getElementById('sidebar-header');
   header.innerHTML = '';
@@ -372,7 +372,7 @@ function renderStarredSection() {
     row.className = `starred-row${state.currentDir === path ? ' active' : ''}`;
 
     row.innerHTML = `<span style="color:var(--color-star);flex-shrink:0">${IC.starOn}</span>
-      <span class="starred-row-name" title="${esc(path)}">${esc(window.api.basename(path))}</span>`;
+      <span class="starred-row-name" title="${esc(path)}">${esc(TacPaths.basename(path))}</span>`;
 
     const removeBtn = document.createElement('button');
     removeBtn.className = 'icon-btn';
@@ -403,7 +403,7 @@ function renderFileList() {
 
 function buildFileRow(entry) {
   const { path, name, isDir } = entry;
-  const ext = window.api.extname(path);
+  const ext = TacPaths.extname(path);
   const starred = isDir && isStarred(path);
   const selected = !isDir && path === state.activeTabId;
 
@@ -651,7 +651,7 @@ function renderTabBar() {
       iconSpan.innerHTML = IC.browser;
       iconSpan.style.color = 'var(--color-primary)';
     } else {
-      const ext = window.api.extname(tab.path || '');
+      const ext = TacPaths.extname(tab.path || '');
       if (ext === '.md') { iconSpan.innerHTML = IC.fileMd; iconSpan.style.color = 'var(--color-md)'; }
       else if (ext === '.json') { iconSpan.innerHTML = IC.fileJson; iconSpan.style.color = 'var(--color-json)'; }
       else { iconSpan.innerHTML = IC.fileText; iconSpan.style.color = 'var(--color-text-file)'; }
@@ -681,7 +681,7 @@ function renderTabBar() {
       const picked = await window.api.openFile(defaultPath);
       console.log(`[app] New File: picked="${picked ?? 'cancelled'}"`);
       if (!picked) return;
-      openFileTab({ path: picked, name: window.api.basename(picked) });
+      openFileTab({ path: picked, name: TacPaths.basename(picked) });
     },
     onNewBrowser: () => {
       console.log('[app] New Browser: creating browser tab');
@@ -821,7 +821,9 @@ function buildMarkdownPane(pane, toolbar, body, tab) {
 
     body.className = 'markdown-body';
     body.style.overflowY = 'auto';
-    body.innerHTML = window.api.renderMarkdown(tab.content || '');
+    window.api.renderMarkdown(tab.content || '').then(html => {
+      body.replaceChildren(TacSafeHtml.fragment(html));
+    });
 
     body.addEventListener('click', e => {
       const a = e.target.closest('a[href]');
@@ -829,8 +831,8 @@ function buildMarkdownPane(pane, toolbar, body, tab) {
       const href = a.getAttribute('href');
       if (!href || href.startsWith('http://') || href.startsWith('https://') || href.startsWith('#')) return;
       e.preventDefault();
-      const resolved = window.api.join(window.api.dirname(tab.path), href);
-      const name = window.api.basename(resolved);
+      const resolved = TacPaths.join(TacPaths.dirname(tab.path), href);
+      const name = TacPaths.basename(resolved);
       openFileTab({ path: resolved, name });
     });
   }
@@ -927,7 +929,7 @@ function buildTextPane(pane, toolbar, body, tab) {
   body.className = 'code-pane';
   body.innerHTML = '';
 
-  const ext = window.api.extname(tab.path || '');
+  const ext = TacPaths.extname(tab.path || '');
   const mode = CM_MODE_MAP[ext] ?? null;
 
   const cm = CodeMirror(body, {
@@ -998,12 +1000,15 @@ function buildHtmlPane(pane, toolbar, body, tab) {
     return;
   }
 
-  // Preview mode — sandboxed iframe loading the file directly
+  // Preview mode — a sandboxed iframe (no scripts) loading the file directly.
+  // Main lets a frame load in this window only for a file allowed here.
   const iframe = document.createElement('iframe');
   iframe.className = 'html-preview';
-  iframe.src = `file://${tab.path}`;
   iframe.sandbox = 'allow-same-origin allow-forms allow-popups';
-  body.appendChild(iframe);
+  window.api.allowHtmlPreview(tab.path).then(() => {
+    iframe.src = TacPaths.fileUrl(tab.path);
+    body.appendChild(iframe);
+  });
 
   const sourceBtn = document.createElement('button');
   sourceBtn.className = 'toolbar-btn';
@@ -1019,7 +1024,7 @@ function buildImagePane(pane, toolbar, body, tab) {
   body.className = 'image-pane';
 
   const img = document.createElement('img');
-  img.src = `file://${tab.path}`;
+  img.src = TacPaths.fileUrl(tab.path);
   img.alt = tab.title;
   img.className = 'image-preview';
   img.onerror = () => {
@@ -1092,7 +1097,7 @@ function attachTerminal(container, ptyId) {
 // Shown in the Build section, rendered (markdown opens in preview).
 function openFileFromFinder(filePath) {
   document.querySelector('.nav-tab[data-section="build"]').click();
-  openFileTab({ path: filePath, name: window.api.basename(filePath) });
+  openFileTab({ path: filePath, name: TacPaths.basename(filePath) });
 }
 
 // ── Open file tab ─────────────────────────────────────────────────────────────
@@ -1101,7 +1106,7 @@ async function openFileTab(entry, { activate = true } = {}) {
   const existing = state.tabs.find(t => t.id === entry.path);
   if (existing) { if (activate) setActiveTab(existing.id); return; }
 
-  const ext = window.api.extname(entry.path);
+  const ext = TacPaths.extname(entry.path);
   const fileType = fileTypeFor(ext);
 
   const tab = {
@@ -1169,7 +1174,7 @@ async function openTerminalTab(dir, { input, activate = true } = {}) {
   const tab = {
     id: `terminal_${cwd}_${uid()}`,
     type: 'terminal',
-    title: window.api.basename(cwd),
+    title: TacPaths.basename(cwd),
     ptyId,
     cwd,
   };
@@ -1390,8 +1395,8 @@ function startInlineRename({ path: entryPath, isDir, section }) {
   const sec = SECTIONS[section];
   const container = sec ? sec.el('file-list') : document.getElementById('file-list');
   if (!container) return;
-  const basename = window.api.basename(entryPath);
-  const dir = window.api.dirname(entryPath);
+  const basename = TacPaths.basename(entryPath);
+  const dir = TacPaths.dirname(entryPath);
 
   let targetRow = null;
   for (const row of container.querySelectorAll('.file-row')) {
@@ -1421,7 +1426,7 @@ function startInlineRename({ path: entryPath, isDir, section }) {
     if (done) return; done = true;
     const newName = input.value.trim();
     if (!newName || newName === basename) { rollback(); return; }
-    const newPath = window.api.join(dir, newName);
+    const newPath = TacPaths.join(dir, newName);
     try {
       await window.api.renameEntry(entryPath, newPath);
       if (sec) sec.navigateTo(sec.s.currentDir);
@@ -1480,7 +1485,7 @@ async function startInlineCreate({ parentDir, createDir, section }) {
     if (done) return; done = true;
     const name = input.value.trim();
     if (!name) { row.remove(); return; }
-    const newPath = window.api.join(parentDir, name);
+    const newPath = TacPaths.join(parentDir, name);
     try {
       if (createDir) await window.api.mkdir(newPath);
       else           await window.api.touch(newPath);
@@ -1585,7 +1590,7 @@ class FileBrowserSection {
     const dir = this.s.currentDir;
     const canGoUp = dir && this.s.rootDir && dir !== this.s.rootDir;
     const starred = dir && this.getStarredFolder() === dir;
-    const name = dir ? window.api.basename(dir) : this.label;
+    const name = dir ? TacPaths.basename(dir) : this.label;
 
     const header = this.el('sidebar-header');
     if (!header) return;
@@ -1672,7 +1677,7 @@ class FileBrowserSection {
     const row = document.createElement('div');
     row.className = `starred-row${this.s.currentDir === folder ? ' active' : ''}`;
     row.innerHTML = `<span style="color:var(--color-star);flex-shrink:0">${IC.starOn}</span>
-      <span class="starred-row-name" title="${esc(folder)}">${esc(window.api.basename(folder))}</span>`;
+      <span class="starred-row-name" title="${esc(folder)}">${esc(TacPaths.basename(folder))}</span>`;
 
     const removeBtn = document.createElement('button');
     removeBtn.className = 'icon-btn';
@@ -1702,7 +1707,7 @@ class FileBrowserSection {
 
   buildFileRow(entry) {
     const { path, name, isDir } = entry;
-    const ext = window.api.extname(path);
+    const ext = TacPaths.extname(path);
     const isStarredFolder = isDir && this.getStarredFolder() === path;
     const selected = !isDir && `${this.prefix}${path}` === this.s.activeTabId;
 
@@ -1932,7 +1937,7 @@ class FileBrowserSection {
         iconSpan.innerHTML = IC.browser;
         iconSpan.style.color = 'var(--color-primary)';
       } else {
-        const ext = window.api.extname(tab.path || '');
+        const ext = TacPaths.extname(tab.path || '');
         if (ext === '.md')         { iconSpan.innerHTML = IC.fileMd;   iconSpan.style.color = 'var(--color-md)'; }
         else if (ext === '.json')  { iconSpan.innerHTML = IC.fileJson; iconSpan.style.color = 'var(--color-json)'; }
         else if (IMAGE_EXTS.has(ext)) { iconSpan.innerHTML = IC.fileImg; iconSpan.style.color = 'var(--color-image)'; }
@@ -1963,7 +1968,7 @@ class FileBrowserSection {
       onNewFile: async () => {
         const picked = await window.api.openFile(this.s.currentDir || window.api.homedir());
         if (!picked) return;
-        this.openFileTab({ path: picked, name: window.api.basename(picked) });
+        this.openFileTab({ path: picked, name: TacPaths.basename(picked) });
       },
       onNewBrowser: () => this.openBrowserTab(''),
       onNewSplit: () => this.openSplitTab(),
@@ -2031,7 +2036,7 @@ class FileBrowserSection {
     const existing = this.s.tabs.find(t => t.id === tabId);
     if (existing) { if (activate) this.setActiveTab(tabId); return; }
 
-    const ext = window.api.extname(entry.path);
+    const ext = TacPaths.extname(entry.path);
     const fileType = fileTypeFor(ext);
 
     const tab = {
@@ -2232,7 +2237,7 @@ class FileBrowserSection {
     if (saved && saved.tabs.length) {
       const active = await restoreEntries(this.id, saved, {
         file: async p => {
-          await this.openFileTab({ path: p, name: window.api.basename(p) }, { activate: false });
+          await this.openFileTab({ path: p, name: TacPaths.basename(p) }, { activate: false });
           return this.s.tabs.find(t => t.id === `${this.prefix}${p}`);
         },
         browser: url => this.openBrowserTab(url, { activate: false }),
@@ -2615,7 +2620,7 @@ async function restoreSession() {
   if (build.tabs.length) {
     const active = await restoreEntries('build', build, {
       file: async p => {
-        await openFileTab({ path: p, name: window.api.basename(p) }, { activate: false });
+        await openFileTab({ path: p, name: TacPaths.basename(p) }, { activate: false });
         return state.tabs.find(t => t.id === p);
       },
       terminal: (cwd, input) => openTerminalTab(cwd, { input, activate: false }),
@@ -2939,7 +2944,7 @@ function projectChips(p) {
 // from the title: a folder added as a project takes its title from RELEASE.md
 // or PRODUCT.md, which may not match the folder it was added from
 function projectAltName(p) {
-  const name = p.root ? window.api.basename(p.root) : p.slug;
+  const name = p.root ? TacPaths.basename(p.root) : p.slug;
   return name && name.toLowerCase() !== String(p.title || '').toLowerCase() ? name : '';
 }
 
@@ -3129,7 +3134,7 @@ async function openAppsFile() {
   const file = state.projectApps?.file;
   if (!file) return;
   document.querySelector('.nav-tab[data-section="build"]').click();
-  await openFileTab({ path: file, name: window.api.basename(file) });
+  await openFileTab({ path: file, name: TacPaths.basename(file) });
 }
 
 // Write a starting teamaicoder.json (one app per repo) and open it to edit
@@ -3164,7 +3169,7 @@ function renderProjectRepos(container) {
   label.className = 'starred-label';
   label.textContent = `Project · ${p.title}`;
   container.appendChild(label);
-  container.appendChild(projectRow({ name: window.api.basename(p.root), path: p.root, title: p.root, isRoot: true }));
+  container.appendChild(projectRow({ name: TacPaths.basename(p.root), path: p.root, title: p.root, isRoot: true }));
 
   const info = state.projectApps;
   for (const msg of info?.errors || []) {
@@ -3193,7 +3198,7 @@ function renderProjectRepos(container) {
     head.textContent = a.name;
     container.appendChild(head);
     for (const ap of a.paths) {
-      container.appendChild(projectRow({ name: ap.spec === '.' ? window.api.basename(ap.path) : ap.spec, app: a.name, path: ap.path,
+      container.appendChild(projectRow({ name: ap.spec === '.' ? TacPaths.basename(ap.path) : ap.spec, app: a.name, path: ap.path,
         nested: true, missing: !ap.exists, title: ap.exists ? ap.path : `Folder not found: ${ap.spec}` }));
     }
   }
@@ -3494,10 +3499,12 @@ document.addEventListener('DOMContentLoaded', () => {
   console.log('[app] DOMContentLoaded — calling init()');
   initTopNav();
   init().catch(err => {
-    document.body.innerHTML = `
-      <div style="padding:24px;font-family:monospace;color:#c00;white-space:pre-wrap">
-        <strong>Startup error</strong>\n\n${err?.stack ?? err}
-      </div>`;
+    const box = document.createElement('div');
+    box.style.cssText = 'padding:24px;font-family:monospace;color:#c00;white-space:pre-wrap';
+    const title = document.createElement('strong');
+    title.textContent = 'Startup error';
+    box.append(title, `\n\n${err?.stack ?? err}`);
+    document.body.replaceChildren(box);
     console.error('[app] init() failed:', err);
   });
 });

@@ -6,7 +6,7 @@ const os = require('os');
 const { pathToFileURL } = require('url');
 const { normalizeSession } = require('../renderer/session');
 const { normalizeBoardUrl } = require('../renderer/boards');
-const { exec } = require('child_process');
+const { execFile } = require('child_process');
 
 // ── File system ───────────────────────────────────────────────────────────────
 
@@ -123,7 +123,9 @@ function loadPrefs(prefsPath) {
 
 function savePrefs(prefsPath, data) {
   fs.mkdirSync(path.dirname(prefsPath), { recursive: true });
-  fs.writeFileSync(prefsPath, JSON.stringify(data, null, 2));
+  // Holds folder paths, page URLs and commands: readable by this user only
+  fs.writeFileSync(prefsPath, JSON.stringify(data, null, 2), { mode: 0o600 });
+  fs.chmodSync(prefsPath, 0o600);
 }
 
 // ── Preview browser ───────────────────────────────────────────────────────────
@@ -847,7 +849,7 @@ function parseOpenRequest(line) {
 
 function gitBranch(dirPath) {
   return new Promise(resolve => {
-    exec(`git -C "${dirPath}" rev-parse --abbrev-ref HEAD`, (err, stdout) => {
+    execFile('git', ['-C', String(dirPath), 'rev-parse', '--abbrev-ref', 'HEAD'], (err, stdout) => {
       resolve(err ? null : (stdout.trim() || null));
     });
   });
