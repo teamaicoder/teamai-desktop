@@ -42,7 +42,7 @@ To build the app and install it into `/Applications`, see [Building and installi
 | Guide | For |
 |---|---|
 | [Getting started](docs/getting-started.md) | First launch, sections, folders, tabs, where settings are stored |
-| [Building and installing](docs/building-and-installing.md) | Packaging the `.app`, installing it, optional code signing |
+| [Building and installing](docs/building-and-installing.md) | Packaging the `.app`, installing it, optional code signing, the Linux `.deb` preview |
 | [Troubleshooting](docs/troubleshooting.md) | node-pty, missing vendor assets, Gatekeeper |
 | [Roadmap](docs/roadmap.md) | Where the project is heading |
 | [Contributing](CONTRIBUTING.md) | Development setup, tests, pull requests |
@@ -60,6 +60,7 @@ To build the app and install it into `/Applications`, see [Building and installi
 | `npm run test:ui` | Run Playwright UI tests against the real Electron app |
 | `npm test -- --testPathPattern=ipc-handlers` | Run a single test file |
 | `npm run dist` | Package for macOS |
+| `npm run dist:linux` | Package the Linux `.deb` preview (run on Linux) |
 | `make install` | Build and copy the app into `/Applications` |
 | `make default-markdown` | Make TeamAICoder the default app for Markdown files |
 | `make icon` | Rebuild the app icon from `build/icon.svg` |
