@@ -92,7 +92,8 @@ test.describe('top-level navigation', () => {
   test('Build shows its intro until a file is opened', async () => {
     const intro = win.locator('#empty-state');
     await expect(intro.locator('.section-intro-heading')).toHaveText('3. Build');
-    await expect(intro.locator('.section-intro-not-built')).toHaveText('Not built yet: an overview of every running agent.');
+    await expect(intro.locator('.section-intro-not-built')).toHaveText('Coming next: an overview of every running agent.');
+    await expect(intro.locator('.section-intro-early')).toHaveCount(0);
     await expect(intro.locator('.section-intro-start')).toContainText('Projects ▸ Add project folder');
     await expect(intro.locator('.section-intro-start a')).toHaveAttribute('href', 'https://code.claude.com/docs/en/setup');
   });
@@ -117,20 +118,23 @@ test.describe('top-level navigation', () => {
 
   test('each section shows a plain intro, not a mock-up, when nothing is open', async () => {
     const expected = {
-      ideas: ['1. Ideas', 'Not built yet: the ideas inbox and a research agent.'],
-      plan: ['2. Plan & Track', 'Not built yet: the feature editor.'],
-      test: ['4. Test', 'Not built yet: the test matrix from CI.'],
-      deploy: ['5. Deploy', 'Not built yet: the environment and version matrix.'],
-      operate: ['6. Operate', 'Not built yet: the diagnostic agent.'],
-      promote: ['7. Promote', 'Not built yet: the launch board and a marketing agent.'],
+      ideas: ['1. Ideas', 'Early Works today as this folder plus a terminal. Coming next: the ideas inbox and a research agent.'],
+      plan: ['2. Plan & Track', 'Early Works today as this folder, a terminal and a status board. Coming next: the feature editor.'],
+      test: ['4. Test', 'Early Works today as this folder plus a terminal. Coming next: the test matrix from CI.'],
+      deploy: ['5. Deploy', 'Early Works today as this folder plus a terminal. Coming next: the environment and version matrix.'],
+      operate: ['6. Operate', 'Early Works today as this folder plus a terminal. Coming next: the diagnostic agent.'],
+      promote: ['7. Promote', 'Early Works today as this folder plus a terminal. Coming next: the launch board and a marketing agent.'],
     };
-    for (const [id, [heading, notBuilt]] of Object.entries(expected)) {
+    for (const [id, [heading, early]] of Object.entries(expected)) {
+      // Dimmed in the top bar until chosen
+      await expect(win.locator(`.nav-tab[data-section="${id}"]`)).toHaveClass(/\bearly\b/);
       await win.locator(`.nav-tab[data-section="${id}"]`).click();
       const intro = win.locator(`#section-${id} .fbs-empty-state`);
       await expect(intro).toBeVisible({ timeout: 3000 });
       await expect(intro.locator('.section-intro-heading')).toHaveText(heading);
       await expect(intro.locator('.section-intro-now')).toContainText('terminal below');
-      await expect(intro.locator('.section-intro-not-built')).toHaveText(notBuilt);
+      await expect(intro.locator('.section-intro-early')).toHaveText(early);
+      await expect(intro.locator('.section-intro-early .early-badge')).toHaveText('Early');
       // Text only: no images or controls standing in for the unbuilt view
       await expect(intro.locator('img, svg, canvas, button, input, table')).toHaveCount(0);
     }

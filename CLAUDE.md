@@ -46,6 +46,7 @@ The app follows Electron's standard two-process model with strict context isolat
 
 **Renderer** (`renderer/`)
 - Single-page app: `index.html` + `app.js` + `styles.css`. No framework, no bundler.
+- `sections.js` — what each section is for. Phases whose own view isn't built yet are **early**: the intro says what works today and what comes next, and `EARLY_SECTIONS` picks how the top bar shows them (`'dimmed'`, the default, or `'coming-soon'`, one menu entry for all of them).
 - `session.js` — pure functions for the saved session (`prefs.session`): serialise tabs, normalise a saved session, decide which terminals resume `claude --continue`. Loaded as a plain `<script>` (`window.TacSession`) and `require()`d by `main/handlers.js`, `main.js` and the unit tests — keep it free of DOM and Node APIs.
 - `sections.js` — what each top-level section is for (`SECTION_INFO`: the seven phases in order, plus Issues, Design and Workbench), the nav tab tooltips and the intro a section shows when nothing is open in it. A phase's own view that isn't built yet is named in the intro ("Not built yet: …"), never drawn as a mock-up. Plain `<script>` (`window.TacSections`), also `require()`d by the unit tests.
 - `app.js` has three layers: **state** (plain object at top), **sidebar** (file tree, starred folders, git badges), and **tab system** (IndexedStack-style — all panes stay in the DOM, only the active one is visible via `.active` class).
