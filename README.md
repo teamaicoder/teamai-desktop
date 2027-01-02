@@ -8,15 +8,21 @@ TeamAICoder gives every project one window, organised by stage of the lifecycle:
 
 ## Your first 10 minutes
 
-You need a Mac with macOS 12 or later (Apple silicon or Intel). Claude Code is optional, but it's what the app is built around. It runs under your own Claude account, which pays for its use; TeamAICoder holds no AI keys and makes no AI calls of its own.
+You need a Mac with macOS 12 or later (Apple silicon or Intel). Claude Code is optional, but it's what the app is built around. It runs under your own Claude account, which pays for its use; TeamAICoder holds no AI keys and makes no AI calls of its own. Each step takes a minute or two.
 
 1. **Download.** Get `TeamAICoder-<version>-mac-arm64.dmg` (Apple silicon) or `-mac-x64.dmg` (Intel) from the [latest release](https://github.com/teamaicoder/teamai-desktop/releases/latest). Not sure which you have? Apple menu ▸ About This Mac: a "Chip" line means Apple silicon.
-2. **Install.** Open the `.dmg` and drag TeamAICoder to Applications. The app is signed and notarised by Apple. The first time you open it, macOS asks whether to open an app downloaded from the Internet: choose **Open**.
-3. **Open a project.** Choose **Projects ▸ Add project folder…** in the top bar and pick a repo. Every section now opens at that project, and Build lists its repos.
-4. **Start an agent.** In Build, click **+ ▸ New Terminal**, click inside the terminal, and run `claude`. No Claude Code yet? [Install it](https://code.claude.com/docs/en/setup), then open a new terminal tab. Codex or any other CLI agent works the same way.
-5. **Chat beside a preview.** **+ ▸ New Chat + Preview** puts the terminal on the left and a web page on the right. Pages your agent opens (`$BROWSER`, Python's `webbrowser`) land in that preview.
-6. **Sign in once.** Open a browser tab (**+ ▸ New Browser**) and sign in to GitHub. Every browser tab, and the **Issues** section's project boards, share that sign-in, and it's kept across restarts.
-7. **Quit and reopen.** Your tabs come back. Terminals start a fresh shell in the folder they were in, and one that was running `claude` picks up its conversation with `claude --continue`. That needs it to be the only terminal running `claude` in its folder: two in one folder both come back as plain shells, because they'd resume the same conversation. A command that was still running doesn't come back.
+2. **Install.** Open the `.dmg` and drag TeamAICoder to Applications, then open it from Applications. The app is signed and notarised by Apple, so macOS asks only whether to open an app downloaded from the Internet: choose **Open**.
+3. **Open a project.** Click **Projects** at the left of the top bar, choose **Add project folder…** and pick a repo. The button now shows the project's name, the sidebar shows its files, and every section opens at that project.
+
+   ![The Projects menu in the top bar](docs/images/first-10-projects.png)
+
+4. **Start an agent.** In Build, click **+ ▸ New Terminal**, click inside the terminal, and type `claude`. The first time, Claude Code asks you to pick a look and sign in to your Claude account; that's Claude Code's own setup, not TeamAICoder's. No Claude Code yet? [Install it](https://code.claude.com/docs/en/setup), then open a new terminal tab so the new command is found. Codex or any other CLI agent works the same way.
+5. **Chat beside a preview.** Click **+ ▸ New Chat + Preview**, click inside the terminal on the left and start your agent there. The right side stays empty until a page is opened: pages your agent opens (`$BROWSER`, Python's `webbrowser`) land there, or type an address in its bar.
+
+   ![Chat + Preview: a terminal on the left and the page it opened on the right](docs/images/first-10-chat-preview.png)
+
+6. **Sign in once.** Click **+ ▸ New Browser**, type `github.com` in the address bar, press Return and sign in. Every browser tab, and the **Issues** section's project boards, share that sign-in, and it's kept across restarts.
+7. **Quit and reopen.** Press ⌘Q, then open the app again. Your tabs come back. Terminals start a fresh shell in the folder they were in, and one that was running `claude` picks up its conversation with `claude --continue`. That needs it to be the only terminal running `claude` in its folder: two in one folder both come back as plain shells, because they'd resume the same conversation. A command that was still running doesn't come back.
 
 Something didn't work, or was confusing? [Tell us](https://github.com/teamaicoder/teamai-desktop/issues/new?template=feedback.yml): a sentence and a screenshot are plenty. More detail is in [Getting started](docs/getting-started.md) and [Troubleshooting](docs/troubleshooting.md).
 
