@@ -847,6 +847,39 @@ function parseOpenRequest(line) {
   return { url, ptyId };
 }
 
+// ── Claude Code sessions ─────────────────────────────────────────────────────
+//
+// Claude Code writes a record for each running session, <config>/sessions/<pid>.json
+// (config: $CLAUDE_CONFIG_DIR or ~/.claude). Only two fields are used: the
+// session's ID, which must be a UUID, and its folder, which must be the
+// terminal's. Anything else (no record, another shape, another folder) → null,
+// and the terminal falls back to `claude --continue`.
+
+const CLAUDE_RECORD_MAX_BYTES = 256 * 1024;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function claudeConfigDir(env = process.env, home = os.homedir()) {
+  return env.CLAUDE_CONFIG_DIR && path.isAbsolute(env.CLAUDE_CONFIG_DIR) ? env.CLAUDE_CONFIG_DIR : path.join(home, '.claude');
+}
+
+function samePath(a, b) {
+  try { return fs.realpathSync(a) === fs.realpathSync(b); } catch { return false; }
+}
+
+function claudeSessionOf(pid, cwd, configDir = claudeConfigDir()) {
+  if (!Number.isInteger(pid) || pid <= 0 || !cwd) return null;
+  try {
+    const file = path.join(configDir, 'sessions', `${pid}.json`);
+    if (fs.statSync(file).size > CLAUDE_RECORD_MAX_BYTES) return null;
+    const rec = JSON.parse(fs.readFileSync(file, 'utf8'));
+    if (!rec || typeof rec.sessionId !== 'string' || !UUID.test(rec.sessionId)) return null;
+    if (typeof rec.cwd !== 'string' || !samePath(rec.cwd, cwd)) return null;
+    return rec.sessionId.toLowerCase();
+  } catch {
+    return null;
+  }
+}
+
 // ── Git ───────────────────────────────────────────────────────────────────────
 
 function gitBranch(dirPath) {
@@ -922,6 +955,6 @@ module.exports = {
   PROMPT_MAX_CHARS, ACTION_PAYLOAD_MAX_BYTES,
   isAppUrl, parseAppUrl, cleanPrompt, claudeCommand, validateTerminalRequest, parseActionPayload,
   actionFollowup, lastLine, addInAppMarker, stripInAppMarker,
-  gitBranch,
+  gitBranch, claudeSessionOf, claudeConfigDir,
   shellArgs, ptySpawn, ptyWrite, ptyResize, ptyKill,
 };

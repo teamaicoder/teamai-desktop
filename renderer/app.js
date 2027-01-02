@@ -836,7 +836,9 @@ function buildMarkdownPane(pane, toolbar, body, tab) {
     body.className = 'markdown-body';
     body.style.overflowY = 'auto';
     window.api.renderMarkdown(tab.content || '').then(html => {
-      body.replaceChildren(TacSafeHtml.fragment(html));
+      const frag = TacSafeHtml.fragment(html);
+      resolveMarkdownImages(frag, TacPaths.dirname(tab.path));
+      body.replaceChildren(frag);
     });
 
     body.addEventListener('click', e => {
@@ -987,6 +989,18 @@ function buildTextPane(pane, toolbar, body, tab) {
     const inst = cmInstances.get(tab.id);
     if (inst) { inst.refresh(); if (tab.editMode) inst.focus(); }
   });
+}
+
+// Relative images in rendered Markdown (![x](img/a.png)) load from the file's
+// own folder, as on GitHub, not from the app's page
+function resolveMarkdownImages(root, dir) {
+  for (const img of root.querySelectorAll('img[src]')) {
+    const src = img.getAttribute('src');
+    if (/^[a-z][a-z0-9+.-]*:/i.test(src) || src.startsWith('/') || src.startsWith('#')) continue;
+    let rel;
+    try { rel = decodeURIComponent(src.split(/[?#]/)[0]); } catch { continue; }
+    img.setAttribute('src', TacPaths.fileUrl(TacPaths.join(dir, rel)));
+  }
 }
 
 // ── HTML preview pane ─────────────────────────────────────────────────────────
@@ -1407,7 +1421,10 @@ function addStartClaudeHint(chat, tab) {
     if (ti) requestAnimationFrame(() => ti.fitAddon.fit());
   };
   start.addEventListener('click', () => {
-    window.api.ptyWrite(tab.ptyId, 'claude\r');
+    // Started with an ID the app makes, so a relaunch resumes this conversation
+    tab.claudeSession = crypto.randomUUID();
+    window.api.ptyWrite(tab.ptyId, `claude --session-id ${tab.claudeSession}\r`);
+    scheduleSessionSave();
     done();
     terminals.get(tab.ptyId)?.term.focus();
   });
@@ -2604,7 +2621,7 @@ function initSectionHome() {
 // Build's tabs are restored during init; each section's on its first visit
 // (sections initialise lazily). Until a section is restored its saved tabs are
 // carried over unchanged, so visiting only Build doesn't lose them.
-const sessionState = { saved: null, claudeKeys: new Set(), restoring: true, timer: null, lastJson: null };
+const sessionState = { saved: null, claudeResume: new Map(), restoring: true, timer: null, lastJson: null };
 
 function activeSectionId() {
   return document.querySelector('.nav-tab.active')?.dataset.section || 'build';
@@ -2618,7 +2635,11 @@ function snapshotSession() {
       ? TacSession.serializeTabs(sec.s.tabs, sec.s.activeTabId)
       : saved.sections[id];
   }
-  return { version: TacSession.VERSION, activeSection: activeSectionId(), sections };
+  const chat = issues.chat && issues.chat.ptyId != null
+    ? { slug: issues.chat.slug, app: issues.chat.app, claudeSession: issues.chat.claudeSession }
+    // Not yet reopened after a relaunch: keep what was saved
+    : (issues.resumePending ? saved.issuesChat : null);
+  return { version: TacSession.VERSION, activeSection: activeSectionId(), sections, issuesChat: chat || null };
 }
 
 async function saveSessionNow() {
@@ -2651,8 +2672,8 @@ async function restoreEntries(sectionId, saved, openers) {
   for (const [i, e] of saved.tabs.entries()) {
     let tab = null;
     try {
-      const resume = state.prefs.restoreClaude !== false && sessionState.claudeKeys.has(`${sectionId}:${i}`);
-      const input = resume ? 'claude --continue\r' : undefined;
+      const command = state.prefs.restoreClaude !== false ? sessionState.claudeResume.get(`${sectionId}:${i}`) : undefined;
+      const input = command ? `${command}\r` : undefined;
       if (e.type === 'file') {
         if ((await window.api.pathExists(e.path)).exists) tab = await openers.file(e.path);
       } else if (e.type === 'terminal' && openers.terminal) {
@@ -2662,6 +2683,8 @@ async function restoreEntries(sectionId, saved, openers) {
       } else if (e.type === 'split') {
         if ((await window.api.pathExists(e.cwd)).isDir) tab = await openers.split(e.cwd, e.url, input);
       }
+      // A resumed conversation keeps its ID until the terminal says otherwise
+      if (tab && input && e.claudeSession && input.includes(e.claudeSession)) tab.claudeSession = e.claudeSession;
     } catch (err) {
       console.warn(`[app] restore ${sectionId}:${i} failed:`, err);
     }
@@ -2673,7 +2696,9 @@ async function restoreEntries(sectionId, saved, openers) {
 async function restoreSession() {
   const saved = TacSession.normalizeSession(state.prefs.session);
   sessionState.saved = saved;
-  sessionState.claudeKeys = TacSession.claudeContinueKeys(saved);
+  sessionState.claudeResume = TacSession.claudeResumeCommands(saved);
+  // The Issues chat comes back on the first visit to Issues with its project active
+  issues.resumePending = state.prefs.restoreClaude !== false ? saved.issuesChat : null;
   const build = saved.sections.build;
   if (build.tabs.length) {
     const active = await restoreEntries('build', build, {
@@ -3352,6 +3377,11 @@ async function renderIssues() {
   document.getElementById('issues-set').textContent = url ? 'Change board…' : 'Set board…';
   // A chat belongs to one project: choosing another project ends it
   if (issues.chat && issues.chat.slug !== p?.slug) { closeIssuesChat(); return; }
+  const pending = issues.resumePending;
+  if (pending && !issues.chat && isIssuesActive() && p && p.slug === pending.slug && app === pending.app) {
+    issues.resumePending = null;
+    openIssuesChat(app, { resume: pending.claudeSession });
+  }
   const chatBtn = document.getElementById('issues-chat-btn');
   chatBtn.hidden = !app;
   chatBtn.classList.toggle('on', !!issues.chat);
@@ -3470,10 +3500,12 @@ function openBoardDialog(app = currentIssuesApp()) {
 // Chat opens the user's own Claude Code beside the board, in the app's folder,
 // started by main with a brief and fixed rules (main/chat-agent.js). One chat
 // at a time; the board takes the rest of the width.
-async function openIssuesChat(app = currentIssuesApp()) {
+async function openIssuesChat(app = currentIssuesApp(), { resume = null } = {}) {
   const p = activeProject();
   if (!p || !app || issues.chat) return;
-  issues.chat = { slug: p.slug, app, ptyId: null };
+  // Its own conversation ID, saved with the session so a relaunch resumes it
+  const claudeSession = resume || crypto.randomUUID();
+  issues.chat = { slug: p.slug, app, ptyId: null, claudeSession };
   const pane = document.getElementById('issues-chat');
   const note = document.getElementById('issues-chat-note');
   const termEl = document.getElementById('issues-chat-term');
@@ -3481,17 +3513,18 @@ async function openIssuesChat(app = currentIssuesApp()) {
   pane.hidden = false;
   note.hidden = true;
   termEl.replaceChildren();
-  const res = await window.api.issuesChatCommand(p.slug, app);
+  const res = await window.api.issuesChatCommand(p.slug, app, claudeSession, !!resume);
   if (!res.ok) {
     note.textContent = res.error;
     note.hidden = false;
-    issues.chat = { slug: p.slug, app, ptyId: null };
+    issues.chat = { slug: p.slug, app, ptyId: null, claudeSession };
     renderIssues();
     return;
   }
   const spawned = await spawnPty(res.cwd);
   if (!spawned) { note.textContent = "Couldn't start a terminal."; note.hidden = false; return; }
-  issues.chat = { slug: p.slug, app, ptyId: spawned.ptyId };
+  issues.chat = { slug: p.slug, app, ptyId: spawned.ptyId, claudeSession };
+  scheduleSessionSave();
   attachTerminal(termEl, spawned.ptyId);
   window.api.ptyWrite(spawned.ptyId, `${res.command}\r`);
   requestAnimationFrame(() => terminals.get(spawned.ptyId)?.term.focus());
@@ -3509,6 +3542,7 @@ function closeIssuesChat() {
   }
   document.getElementById('issues-chat').hidden = true;
   document.getElementById('issues-chat-term').replaceChildren();
+  scheduleSessionSave();
   renderIssues();
 }
 

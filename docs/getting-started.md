@@ -126,7 +126,7 @@ Only `http`, `https` and `file` addresses are accepted. Outside the app the help
 When you quit and reopen the app, your tabs come back where they were, in Build and in every section, along with the section you were in:
 
 - **Files** reopen; any that have since been deleted are skipped.
-- **Terminals** start a fresh shell in the folder they were last in. Scrollback and running programs don't survive a restart, with one exception: a terminal that was running `claude` when you quit runs `claude --continue`, so the conversation picks up again. If two terminals in the same folder were running it, neither is resumed (they would both resume the same conversation). Set `"restoreClaude": false` in the preferences file to turn this off.
+- **Terminals** start a fresh shell in the folder they were last in. Scrollback and running programs don't survive a restart, with one exception: a terminal that was running `claude` when you quit picks up its own conversation again (`claude --resume`), even when several terminals in one folder were running it. If the app can't tell which conversation a terminal had, it uses `claude --continue` when that terminal was the only one in its folder. The Issues chat comes back too, the next time you open Issues. Set `"restoreClaude": false` in the preferences file to turn this off.
 - **Browser** and **Chat + Preview** tabs reload the page they were showing; you stay signed in.
 
 ### A status board in Plan & Track

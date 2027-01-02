@@ -18,7 +18,7 @@ test('a folder named with spaces, accents, #, %, & and quotes opens and previews
   const dir = path.join(parent, "My Project (ü) #1 & 50% O'Brien");
   fs.mkdirSync(path.join(dir, 'img dir'), { recursive: true });
   fs.writeFileSync(path.join(dir, 'img dir', 'pixel #1.png'), PIXEL);
-  // (An absolute file address: relative images in Markdown aren't resolved against the file's folder yet)
+  // (An absolute file address here; relative ones are covered by markdown-images.test.js)
   fs.writeFileSync(path.join(dir, 'READ ME.md'), `# Odd path\n\n![pixel](${pathToFileURL(path.join(dir, 'img dir', 'pixel #1.png')).href})\n`);
   fs.writeFileSync(path.join(dir, 'page (1).html'), '<p id="p">page</p><img id="i" src="img%20dir/pixel%20%231.png">');
   const { app, win } = await launchApp();

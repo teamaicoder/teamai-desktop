@@ -9,9 +9,10 @@
 //     sections: { build: { tabs: [...], active: 0 }, ideas: { ... }, ... } }
 // Tab entries:
 //   { type: 'file', path }
-//   { type: 'terminal', cwd, claude }           claude: `claude` was running
+//   { type: 'terminal', cwd, claude, claudeSession }
+//        claude: `claude` was running; claudeSession: its conversation's ID
 //   { type: 'browser', url }
-//   { type: 'split', cwd, url, claude }
+//   { type: 'split', cwd, url, claude, claudeSession }
 // While the app runs, terminal and split entries also carry ptyId so the main
 // process can refresh cwd/claude from the live terminal when the app quits.
 // ptyId is dropped when a saved session is loaded.
@@ -21,6 +22,10 @@
   const TOP_SECTIONS = SECTION_IDS.concat(['issues', 'workbench']);
 
   const str = v => (typeof v === 'string' && v.trim() ? v : null);
+  const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  const sessionId = v => (typeof v === 'string' && UUID.test(v) ? v.toLowerCase() : null);
+  // claudeSession, kept only with claude and only when it's a UUID
+  const withSession = (e, claude, id) => (claude && sessionId(id) ? { ...e, claudeSession: sessionId(id) } : e);
 
   // A preview URL worth restoring: http(s) or file
   function restorableUrl(url) {
@@ -41,12 +46,12 @@
       case 'file':
         return str(tab.path) ? { type: 'file', path: tab.path } : null;
       case 'terminal':
-        return str(tab.cwd) ? { type: 'terminal', cwd: tab.cwd, claude: !!tab.claude, ...live } : null;
+        return str(tab.cwd) ? withSession({ type: 'terminal', cwd: tab.cwd, claude: !!tab.claude, ...live }, true, tab.claudeSession) : null;
       case 'browser':
         return { type: 'browser', url: restorableUrl(tab.url) };
       case 'split':
         return str(tab.cwd)
-          ? { type: 'split', cwd: tab.cwd, url: restorableUrl(tab.url), claude: !!tab.claude, ...live }
+          ? withSession({ type: 'split', cwd: tab.cwd, url: restorableUrl(tab.url), claude: !!tab.claude, ...live }, true, tab.claudeSession)
           : null;
       default:
         return null;
@@ -73,11 +78,11 @@
       case 'file':
         return str(e.path) ? { type: 'file', path: e.path } : null;
       case 'terminal':
-        return str(e.cwd) ? { type: 'terminal', cwd: e.cwd, claude: e.claude === true } : null;
+        return str(e.cwd) ? withSession({ type: 'terminal', cwd: e.cwd, claude: e.claude === true }, e.claude === true, e.claudeSession) : null;
       case 'browser':
         return { type: 'browser', url: restorableUrl(e.url) };
       case 'split':
-        return str(e.cwd) ? { type: 'split', cwd: e.cwd, url: restorableUrl(e.url), claude: e.claude === true } : null;
+        return str(e.cwd) ? withSession({ type: 'split', cwd: e.cwd, url: restorableUrl(e.url), claude: e.claude === true }, e.claude === true, e.claudeSession) : null;
       default:
         return null;
     }
@@ -92,36 +97,51 @@
   }
 
   // A saved session from prefs → a clean session (an empty one if it's malformed)
+  // The Issues chat open at quit: { slug, app, claudeSession }, or null
+  function normalizeIssuesChat(c) {
+    if (!c || typeof c !== 'object' || !str(c.slug) || !str(c.app) || !sessionId(c.claudeSession)) return null;
+    return { slug: c.slug, app: c.app, claudeSession: sessionId(c.claudeSession) };
+  }
+
   function normalizeSession(raw) {
     const s = raw && typeof raw === 'object' ? raw : {};
     const sections = {};
     for (const id of SECTION_IDS) sections[id] = normalizeSection(s.sections && s.sections[id], id);
     const activeSection = TOP_SECTIONS.includes(s.activeSection) ? s.activeSection : 'build';
-    return { version: VERSION, activeSection, sections };
+    return { version: VERSION, activeSection, sections, issuesChat: normalizeIssuesChat(s.issuesChat) };
   }
 
-  // Which restored terminals should run `claude --continue`: entries that had
-  // claude running, but only when that cwd had exactly one such terminal
-  // (--continue resumes the latest conversation in a folder; two terminals
-  // would resume the same one). Returns a Set of "section:index" keys.
-  function claudeContinueKeys(session) {
+  // What each restored terminal runs to bring Claude Code back, as a Map of
+  // "section:index" → command. An entry that knows its conversation resumes
+  // exactly that one (`claude --resume <id>`). One that doesn't falls back to
+  // `claude --continue` (the latest conversation in its folder), but only when
+  // it's the only such entry in that folder: two would resume the same one.
+  function claudeResumeCommands(session) {
+    const out = new Map();
     const byCwd = new Map();
     for (const [id, sec] of Object.entries((session && session.sections) || {})) {
       (sec.tabs || []).forEach((e, i) => {
-        if ((e.type === 'terminal' || e.type === 'split') && e.claude) {
-          const list = byCwd.get(e.cwd) || [];
-          list.push(`${id}:${i}`);
-          byCwd.set(e.cwd, list);
-        }
+        if ((e.type !== 'terminal' && e.type !== 'split') || !e.claude) return;
+        const key = `${id}:${i}`;
+        const known = sessionId(e.claudeSession);
+        if (known) { out.set(key, `claude --resume ${known}`); return; }
+        const list = byCwd.get(e.cwd) || [];
+        list.push(key);
+        byCwd.set(e.cwd, list);
       });
     }
-    const keys = new Set();
-    for (const list of byCwd.values()) if (list.length === 1) keys.add(list[0]);
-    return keys;
+    for (const list of byCwd.values()) if (list.length === 1) out.set(list[0], 'claude --continue');
+    return out;
+  }
+
+  // The keys that would run `claude --continue` (kept for callers that only need those)
+  function claudeContinueKeys(session) {
+    return new Set([...claudeResumeCommands(session)].filter(([, c]) => c === 'claude --continue').map(([k]) => k));
   }
 
   // Refresh terminal entries from live terminal details: infoById maps ptyId →
-  // { cwd, claude }. Entries without live details are left as they are.
+  // { cwd, claude, claudeSession }. Entries without live details are left as
+  // they are; one no longer running claude forgets its conversation ID.
   function applyPtyInfo(session, infoById) {
     for (const sec of Object.values((session && session.sections) || {})) {
       for (const e of sec.tabs || []) {
@@ -130,6 +150,8 @@
         if (!info) continue;
         if (str(info.cwd)) e.cwd = info.cwd;
         if (typeof info.claude === 'boolean') e.claude = info.claude;
+        if (!e.claude) delete e.claudeSession;
+        else if (sessionId(info.claudeSession)) e.claudeSession = sessionId(info.claudeSession);
       }
     }
     return session;
@@ -157,7 +179,7 @@
   const api = {
     VERSION, SECTION_IDS,
     restorableUrl, serializeTab, serializeTabs,
-    normalizeSession, claudeContinueKeys, applyPtyInfo,
+    normalizeSession, claudeResumeCommands, claudeContinueKeys, applyPtyInfo, sessionId,
     isClaudeCommand, parseLsofCwd,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
