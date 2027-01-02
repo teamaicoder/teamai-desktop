@@ -1096,7 +1096,9 @@ function addWorkbenchMenu() {
     ],
   }));
   menu.append(new MenuItem({
-    label: 'Plan & Track',
+    // Windows and Linux read a single & as a keyboard-shortcut marker and hide it
+    label: process.platform === 'darwin' ? 'Plan & Track' : 'Plan && Track',
+    id: 'menu-plan',
     submenu: [
       { id: 'home-plan-set', label: 'Set Status Board…', click: () => sendToWindows('home:configure', { section: 'plan' }) },
       { id: 'home-plan-clear', label: 'Clear Status Board', click: () => sendToWindows('home:clear', { section: 'plan' }) },
