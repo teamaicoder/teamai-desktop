@@ -27,6 +27,12 @@ describe('sections', () => {
     expect(SECTION_INFO.issues.kind).toBe('cross-cutting');
   });
 
+  test('only Build carries the first-run hint: add a project, install Claude Code', () => {
+    expect(sectionIntro('build').start).toMatch(/Add project folder.*run claude/);
+    expect(sectionIntro('build').startLink).toEqual({ text: 'Install Claude Code', url: 'https://code.claude.com/docs/en/setup' });
+    for (const id of Object.keys(SECTION_INFO).filter(id => id !== 'build')) expect(sectionIntro(id).start).toBeNull();
+  });
+
   test('tooltips give the position among the seven', () => {
     expect(sectionTitle('build')).toBe('3 of 7 · Build: Run the agents building the project, and get them unstuck.');
     expect(sectionTitle('issues')).toBe("Issues: Each app's GitHub Project board, across every phase.");

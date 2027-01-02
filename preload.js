@@ -2,21 +2,20 @@
 
 console.log('[preload] starting');
 
+// The main window is sandboxed: this preload has no Node modules, only
+// Electron's contextBridge and ipcRenderer. Path helpers are in
+// renderer/paths.js (window.TacPaths); Markdown is rendered in main.
 const { contextBridge, ipcRenderer } = require('electron');
-const path = require('path');
-const os = require('os');
-const { marked } = require('marked');
 
-console.log('[preload] core requires OK');
+// Fixed for the life of the app, so asked for once
+const HOME = ipcRenderer.sendSync('app:homedir');
 
 try {
   contextBridge.exposeInMainWorld('api', {
-    // Path utilities
-    basename: p => path.basename(p),
-    extname:  p => path.extname(p).toLowerCase(),
-    dirname:  p => path.dirname(p),
-    join:     (...parts) => path.join(...parts),
-    homedir:  () => os.homedir(),
+    homedir: () => HOME,
+
+    // Let an HTML file the user opened load in a preview frame (see main.js)
+    allowHtmlPreview: filePath => ipcRenderer.invoke('preview:allow-frame', filePath),
 
     // File system
     listDir:      p              => ipcRenderer.invoke('fs:list',   p),
@@ -84,8 +83,8 @@ try {
     // Pages opened from a terminal (teamai-open / $BROWSER): { url, ptyId }
     onPreviewOpen: cb => ipcRenderer.on('preview:open', (_, p) => cb(p)),
 
-    // Markdown → HTML (sync, runs in preload via marked)
-    renderMarkdown: text => marked.parse(text, { breaks: true }),
+    // Markdown → HTML, rendered in main; filter it with TacSafeHtml before showing it
+    renderMarkdown: text => ipcRenderer.invoke('md:render', String(text ?? '')),
 
     // PTY
     ptySpawn:  cwd            => ipcRenderer.invoke('pty:spawn', { cwd }),
