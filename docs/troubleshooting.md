@@ -34,6 +34,17 @@ rm -rf node_modules && npm ci
 
 To check an Electron build yourself, run `spctl -a -vv -t exec node_modules/electron/dist/Electron.app`. A revoked build reports `notarization indicates this code has been revoked`.
 
+## Linux: "The SUID sandbox helper binary was found, but is not configured correctly"
+
+`npm start` exits at once with this on Ubuntu 24.04 and other distributions that restrict unprivileged user namespaces. Chromium then falls back to its setuid sandbox helper, which has to be owned by root. Fix it once per `npm install`:
+
+```bash
+sudo chown root:root node_modules/electron/dist/chrome-sandbox
+sudo chmod 4755 node_modules/electron/dist/chrome-sandbox
+```
+
+Don't turn the sandbox off with `--no-sandbox` instead: the app loads web pages in its browser tabs.
+
 ## A change to `app.js` doesn't show up in `npm run dev`
 
 Hot reload reloads renderer files, but it doesn't re-run startup wiring such as event listeners attached in `init()`. Stop the app with `Ctrl-C` and run `npm run dev` again.
