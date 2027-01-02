@@ -86,7 +86,7 @@ const state = {
   prefs: {
     starredFolders: [], lastOpenFolder: null, sectionFolders: {}, workbenchUrl: null, splitRatio: 0.4,
     projects: [], activeProject: null, portfolioDir: null, workspaceRoot: null,
-    sectionHome: {}, issueBoards: {}, issuesApp: {},
+    showHidden: false, sectionHome: {}, issueBoards: {}, issuesApp: {},
   },
   projectApps: null,
   gitBranches: {}, // path → branch name
@@ -245,9 +245,22 @@ async function toggleStar(path) {
 }
 
 // ── Navigation ────────────────────────────────────────────────────────────────
+// Names starting with a dot (.git, .cache…) are hidden unless View ▸ Show
+// Hidden Files is on
+function visibleEntries(entries) {
+  return state.prefs.showHidden ? entries : entries.filter(e => !e.name.startsWith('.'));
+}
+
+function setShowHidden(on) {
+  state.prefs.showHidden = on;
+  savePrefs();
+  if (state.currentDir) navigateTo(state.currentDir);
+  for (const sec of Object.values(SECTIONS)) if (sec.s.currentDir) sec.navigateTo(sec.s.currentDir);
+}
+
 async function navigateTo(dir) {
   console.log(`[app] navigateTo "${dir}"`);
-  state.entries = await window.api.listDir(dir);
+  state.entries = visibleEntries(await window.api.listDir(dir));
   console.log(`[app] listDir → ${state.entries.length} entries`);
   state.currentDir = dir;
   state.gitBranches = {};
@@ -1234,6 +1247,8 @@ async function createSplitTab(idPrefix, dir, { url = '', input } = {}) {
     viewId,
     url,
     cwd: spawned.cwd,
+    // A split opened to run a given command (a board link, a resumed Claude) needs no help line
+    startHint: !input,
   };
 }
 
@@ -1331,6 +1346,7 @@ function buildSplitPane(pane, tab, { onTitleChange, reposition }) {
 
   attachTerminal(chat.querySelector('.terminal-container'), tab.ptyId);
   buildBrowserPane(pane.querySelector('.split-preview'), tab, onTitleChange);
+  if (tab.startHint) addStartClaudeHint(chat, tab);
 
   divider.addEventListener('mousedown', e => {
     e.preventDefault();
@@ -1360,6 +1376,46 @@ function buildSplitPane(pane, tab, { onTitleChange, reposition }) {
     document.addEventListener('mousemove', onMove);
     document.addEventListener('mouseup', onUp);
   });
+}
+
+// What to do in a new Chat + Preview: one line of help with a Start button,
+// above the terminal, until Claude Code runs in it (checked every few seconds)
+const START_HINT_POLL_MS = 3000;
+function addStartClaudeHint(chat, tab) {
+  const bar = document.createElement('div');
+  bar.className = 'split-hint';
+  const text = document.createElement('span');
+  text.className = 'split-hint-text';
+  text.textContent = 'Chat with Claude Code here. Pages it opens show on the right.';
+  const start = document.createElement('button');
+  start.className = 'split-hint-start';
+  start.textContent = 'Start Claude here';
+  const install = document.createElement('a');
+  install.className = 'split-hint-link';
+  install.href = 'https://code.claude.com/docs/en/setup';   // opens in the system browser
+  install.textContent = 'Install Claude Code';
+  bar.append(text, start, install);
+  chat.prepend(bar);
+
+  let timer = null;
+  const done = () => {
+    clearInterval(timer);
+    if (!bar.isConnected) return;
+    bar.remove();
+    tab.startHint = false;
+    const ti = terminals.get(tab.ptyId);
+    if (ti) requestAnimationFrame(() => ti.fitAddon.fit());
+  };
+  start.addEventListener('click', () => {
+    window.api.ptyWrite(tab.ptyId, 'claude\r');
+    done();
+    terminals.get(tab.ptyId)?.term.focus();
+  });
+  timer = setInterval(async () => {
+    if (!bar.isConnected) { clearInterval(timer); return; }
+    const info = await window.api.ptyInfo([tab.ptyId]).catch(() => ({}));
+    if (info[tab.ptyId]?.claude) done();
+  }, START_HINT_POLL_MS);
 }
 
 // ── Position a browser view over its placeholder ───────────────────────────
@@ -1559,7 +1615,7 @@ class FileBrowserSection {
 
   // ── Navigation ────────────────────────────────────────────────────────────
   async navigateTo(dir) {
-    this.s.entries = await window.api.listDir(dir);
+    this.s.entries = visibleEntries(await window.api.listDir(dir));
     this.s.currentDir = dir;
     this.s.gitBranches = {};
     this.s.gitScanGen++;
@@ -2538,6 +2594,7 @@ async function onHomeEvent({ section, type, message, cwd, command }) {
 }
 
 function initSectionHome() {
+  window.api.onShowHidden(setShowHidden);
   window.api.onHomeConfigure(({ section }) => openHomeDialog(section));
   window.api.onHomeClear(({ section }) => setSectionHome(section, null));
   window.api.onHomeEvent(ev => onHomeEvent(ev).catch(err => console.error('[app] board action failed:', err)));

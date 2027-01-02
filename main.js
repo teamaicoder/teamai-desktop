@@ -1088,6 +1088,20 @@ ipcMain.on('workbench:hide', event => {
 // Menu bar: Workbench → Set Workbench URL… / Reload Workbench
 function addWorkbenchMenu() {
   const menu = Menu.getApplicationMenu() || new Menu();
+  // Files and folders whose names start with a dot (.git, .cache…) are hidden
+  // in the sidebar unless this is on
+  const view = menu.items.find(item => item.role === 'viewmenu' || item.label === 'View');
+  if (view && view.submenu) {
+    view.submenu.append(new MenuItem({ type: 'separator' }));
+    view.submenu.append(new MenuItem({
+      id: 'view-show-hidden',
+      label: 'Show Hidden Files',
+      type: 'checkbox',
+      accelerator: 'CmdOrCtrl+Shift+.',
+      checked: loadPrefs(prefsPath).showHidden,
+      click: item => sendToWindows('view:show-hidden', { on: item.checked }),
+    }));
+  }
   menu.append(new MenuItem({
     label: 'Workbench',
     submenu: [

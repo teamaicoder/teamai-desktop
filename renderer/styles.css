@@ -536,6 +536,28 @@ html, body { height: 100%; overflow: hidden; font-family: -apple-system, BlinkMa
 }
 .split-divider:hover, .split-divider.dragging { background: var(--color-primary); }
 .split-preview { flex: 1; min-width: 0; }
+.split-hint {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  padding: 8px 10px;
+  background: #2b2f36;
+  border-bottom: 1px solid #3a3f47;
+  color: #e6e6e6;
+  font-size: 12px;
+}
+.split-hint-text { flex: 1 1 14em; }
+.split-hint-start {
+  padding: 3px 10px;
+  border: 0;
+  border-radius: 4px;
+  background: var(--color-primary);
+  color: #fff;
+  font: inherit;
+  cursor: pointer;
+}
+.split-hint-link { color: #9cc7ff; }
 .tab-chip.active.split-tab { border-bottom-color: var(--color-primary); }
 
 /* ── Tab content area ────────────────────────────────────────────────────── */

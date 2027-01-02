@@ -342,7 +342,7 @@ describe('windowOpenTarget', () => {
 // (and the default saved session)
 const NO_PROJECTS = {
   projects: [], activeProject: null, portfolioDir: null, workspaceRoot: null,
-  session: normalizeSession(null), restoreClaude: true, sectionHome: {}, issueBoards: {}, issuesApp: {},
+  session: normalizeSession(null), restoreClaude: true, showHidden: false, sectionHome: {}, issueBoards: {}, issuesApp: {},
 };
 
 describe('loadPrefs', () => {
