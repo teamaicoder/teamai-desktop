@@ -15,7 +15,12 @@ files. It goes on the network only for:
 
 - web pages you open in its browser tabs, as any browser would;
 - images, fonts and styles that an HTML file you preview asks for from the web, as it would if you opened the file
-  in a browser. (Markdown previews never load images from the web.)
+  in a browser. (Markdown previews never load images from the web.) From v0.1.2, HTML previews load nothing from the
+  web until you press **Load remote content** for that preview.
+
+From v0.1.2 there's also an optional new-version check, off until you turn it on (**Help ▸ Check for New Versions**);
+it asks GitHub's public releases page once a day and sends no cookies and nothing about you. On Linux, v0.1.2 also
+makes sure the built-in spell checker downloads no dictionaries.
 
 Your coding agent talks to its own service, as it would in any terminal. We checked this by recording every request
 the app made while opening a project, previewing files and sitting idle. Browser-tab
@@ -25,9 +30,10 @@ profile folder (below) removes them.
 ## Is it safe to open a repo I don't trust?
 
 Opening a folder doesn't run anything in it. Markdown and HTML files are previewed without running their scripts,
-and a previewed file can't reach the rest of the app or your other files. One thing to know: an HTML file can still
-ask for images or styles from the web when you preview it, so whoever made it could see that it was opened, and from
-which IP address, as with opening it in a browser. A local HTML page opened in a browser tab (by your agent, say)
+and a previewed file can't reach the rest of the app or your other files. One thing to know in v0.1.1: an HTML file can
+still ask for images or styles from the web when you preview it, so whoever made it could see that it was opened,
+and from which IP address, as with opening it in a browser. From v0.1.2 that's blocked unless you press **Load remote
+content**. A local HTML page opened in a browser tab (by your agent, say)
 runs its scripts like any web page, but can only read files in its own folder. What can run code is what you start
 yourself:
 a command you type in a terminal, or an agent you run there, which can do whatever it could in any terminal. Treat
