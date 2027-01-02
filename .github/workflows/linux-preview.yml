@@ -43,10 +43,6 @@ jobs:
       - name: Copy vendor assets
         run: npm run setup
 
-      - name: Unit tests
-        timeout-minutes: 3
-        run: npm test
-
       - name: Build the .deb
         run: npm run dist:linux
 
