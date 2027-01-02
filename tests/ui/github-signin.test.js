@@ -89,6 +89,19 @@ test.describe('GitHub sign-in', () => {
     await expect(button(win)).toHaveText('@octo-cat', { timeout: 10000 });
   }
 
+  test('a build without a client ID still lets someone signed in from another build sign out', async () => {
+    const first = await launch();
+    await signIn(first.win, first.app);
+    await first.app.close();
+    const { win } = await launch({ userData: first.userData, env: { ...gh.env, TAC_GITHUB_CLIENT_ID: '' } });
+    await expect(button(win)).toHaveText('@octo-cat', { timeout: 10000 });
+    await button(win).click();
+    await panel(win).locator('[data-gh="sign-out"]').click();
+    // The button goes, and the panel closes with it rather than staying open off-screen
+    await expect(button(win)).toBeHidden();
+    await expect(panel(win)).toBeHidden();
+  });
+
   test('without a client ID there is no sign-in button at all', async () => {
     const { app, win } = await launch({ env: { TAC_GITHUB_CLIENT_ID: '' } });
     await expect(win.locator('.nav-tab[data-section="build"]')).toBeVisible();
