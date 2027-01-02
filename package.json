@@ -19,6 +19,7 @@
   },
   "build": {
     "appId": "com.teamaicoder.app",
+    "afterPack": "build/after-pack.js",
     "productName": "TeamAICoder",
     "mac": {
       "category": "public.app-category.developer-tools",
@@ -103,7 +104,8 @@
         "libuuid1",
         "libsecret-1-0",
         "libasound2t64 | libasound2"
-      ]
+      ],
+      "priority": "optional"
     }
   },
   "jest": {
