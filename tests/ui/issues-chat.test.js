@@ -170,4 +170,22 @@ test.describe('Issues chat agent', () => {
       await again.app.close();
     }
   });
+
+  test("an app that a repo's teamaicoder.json points at the home folder gets no chat", async () => {
+    fs.writeFileSync(path.join(fx.workspace, 'alpha', 'teamaicoder.json'), JSON.stringify({ apps: [{ name: 'everything', paths: ['~'] }] }));
+    const { app, win } = await launchApp();
+    try {
+      await win.evaluate(([p, w]) => window._testImportProjects(p, w), [fx.specs, fx.workspace]);
+      await win.locator('#project-switcher').click();
+      await win.locator('#project-menu .project-menu-item[data-slug="alpha"]').click();
+      await win.locator('.nav-tab[data-section="issues"]').click();
+      await expect(win.locator('#issues-app')).toHaveValue('everything');
+      await win.locator('#issues-chat-btn').click();
+      await expect(win.locator('#issues-chat-note')).toContainText('outside the project');
+      await win.waitForTimeout(1500);
+      expect(fx.starts()).toHaveLength(0);
+    } finally {
+      await app.close();
+    }
+  });
 });
