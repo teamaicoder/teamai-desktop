@@ -18,7 +18,7 @@ const {
 } = require('./main/handlers');
 const { applyPtyInfo, isClaudeCommand, parseLsofCwd } = require('./renderer/session');
 const { fileRequestAllowed, appScriptAllowed, permissionAllowed, statusPageTrusted } = require('./main/web-guards');
-const { chatAgentCommand } = require('./main/chat-agent');
+const { chatAgentCommand, writeChatFiles } = require('./main/chat-agent');
 const updateCheck = require('./main/update-check');
 const githubAuth = require('./main/github-auth');
 const net = require('net');
@@ -535,18 +535,27 @@ function watchAppsFile(file) {
 // The Issues chat agent for one app: its folder and the command that starts
 // Claude Code there. Built from prefs on disk, never from page content.
 // → { ok: true, cwd, command } or { ok: false, error }
-ipcMain.handle('issues:chat-command', (event, { slug, app } = {}) => {
+ipcMain.handle('issues:chat-command', (event, { slug, app: appName } = {}) => {
   const prefs = loadPrefs(prefsPath);
   const project = prefs.projects.find(p => p.slug === slug);
   if (!project) return { ok: false, error: 'Choose a project first.' };
-  const entry = loadProjectApps(project).apps.find(a => a.name === app);
+  const entry = loadProjectApps(project).apps.find(a => a.name === appName);
   const folder = entry && entry.paths.find(p => p.exists);
-  if (!folder) return { ok: false, error: `${app} has no folder on this computer, so the chat has nowhere to start.` };
+  if (!folder) return { ok: false, error: `${appName} has no folder on this computer, so the chat has nowhere to start.` };
   const repos = (project.repos || []).map(r => r.repo).filter(r => typeof r === 'string' && r.includes('/'));
-  const own = repos.filter(r => r.split('/')[1] === app);
-  const boardUrl = (prefs.issueBoards[slug] || {})[app] || null;
-  const command = chatAgentCommand({ project: project.title || slug, app, repos: own.length ? own : repos, boardUrl });
-  console.log(`[main] issues:chat-command ${slug}/${app} cwd="${folder.path}"`);
+  const own = repos.filter(r => r.split('/')[1] === appName);
+  const boardUrl = (prefs.issueBoards[slug] || {})[appName] || null;
+  // This start's rules and brief, written afresh in the app's data folder
+  const rulesDir = path.join(app.getPath('userData'), 'chat', require('crypto').createHash('sha256').update(`${slug}\0${appName}`).digest('hex').slice(0, 16));
+  let files;
+  try {
+    files = writeChatFiles(rulesDir, { project: project.title || slug, app: appName, repos: own.length ? own : repos, boardUrl });
+  } catch (e) {
+    console.error('[main] issues:chat-command could not write the chat rules:', e.message);
+    return { ok: false, error: "Couldn't prepare the chat's rules, so it wasn't started." };
+  }
+  const command = chatAgentCommand(files);
+  console.log(`[main] issues:chat-command ${slug}/${appName} cwd="${folder.path}"`);
   return { ok: true, cwd: folder.path, command };
 });
 
