@@ -75,13 +75,14 @@ test.describe('Issues', () => {
   test.beforeEach(() => { fx = makeFixture(); srv.requests.length = 0; });
   test.afterEach(() => fx.cleanup());
 
-  test('without a project it asks for one; without a board it offers to set one', async () => {
+  test('without a project it offers to add one; without a board it offers to set one', async () => {
     const { app, win } = await launchApp();
     try {
       await win.locator('.nav-tab[data-section="issues"]').click();
-      await expect(win.locator('#issues-empty-title')).toHaveText('Choose a project');
+      // No projects yet: it offers to add one
+      await expect(win.locator('#issues-empty-title')).toHaveText('Add a project first');
       await expect(win.locator('#issues-app')).toBeHidden();
-      await expect(win.locator('#issues-empty-action')).toBeHidden();
+      await expect(win.locator('#issues-empty-action')).toHaveText('Add project folder…');
 
       await chooseAlpha(win, fx);
       await win.locator('.nav-tab[data-section="issues"]').click();

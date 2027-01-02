@@ -4,7 +4,7 @@
 // Run: npm run test:ui
 
 const { test, expect } = require('@playwright/test');
-const { launchApp, makeTempDir, navigateSidebarTo } = require('./helpers/app');
+const { launchApp, makeTempDir, navigateSidebarTo, clickTabAddItem } = require('./helpers/app');
 
 test.describe('terminal tabs', () => {
   let app, win, dir, cleanup;
@@ -34,6 +34,14 @@ test.describe('terminal tabs', () => {
     // A terminal tab chip should appear
     const chip = win.locator('#tab-bar .tab-chip').filter({ hasText: /terminal|subdir/i });
     await expect(chip).toBeVisible({ timeout: 5000 });
+  });
+
+  test('a new terminal takes the keyboard straight away', async () => {
+    await clickTabAddItem(win, 'New Terminal');
+    const pane = win.locator('.tab-pane.active');
+    await expect(pane.locator('.xterm')).toBeVisible({ timeout: 5000 });
+    await expect.poll(() => win.evaluate(() =>
+      !!document.activeElement?.closest('.tab-pane.active .xterm'))).toBe(true);
   });
 
   test('terminal pane contains an xterm viewport', async () => {

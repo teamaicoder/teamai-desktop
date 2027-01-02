@@ -560,7 +560,8 @@ function setActiveTab(id) {
       const tab = state.tabs.find(t => t.id === id);
       if (tab?.ptyId != null) {
         const ti = terminals.get(tab.ptyId);
-        if (ti) requestAnimationFrame(() => ti.fitAddon.fit());
+        // Focused, so typing goes straight into a terminal the user just opened or chose
+        if (ti) requestAnimationFrame(() => { ti.fitAddon.fit(); ti.term.focus(); });
       }
     }
   });
@@ -1850,7 +1851,7 @@ class FileBrowserSection {
     for (const tab of this.s.tabs) {
       if (tab.id === id && tab.ptyId != null) {
         const ti = terminals.get(tab.ptyId);
-        if (ti) requestAnimationFrame(() => ti.fitAddon.fit());
+        if (ti) requestAnimationFrame(() => { ti.fitAddon.fit(); if (!auto) ti.term.focus(); });
       }
       if (!tab.viewId) continue;
       if (tab.id === id) requestAnimationFrame(() => this._positionBrowserView(tab));
@@ -2692,7 +2693,7 @@ async function init() {
 
   console.log('[app] loading prefs');
   state.prefs = await window.api.loadPrefs();
-  console.log('[app] prefs loaded:', JSON.stringify(state.prefs));
+  console.log(`[app] prefs loaded: ${state.prefs.projects.length} projects, ${state.prefs.starredFolders.length} starred folders`);
 
   const startDir = state.prefs.lastOpenFolder || window.api.homedir();
   state.rootDir = startDir;
@@ -3297,7 +3298,11 @@ async function renderIssues() {
     document.getElementById('issues-forward').disabled = true;
   }
 
-  if (!p) {
+  if (!p && !(state.prefs.projects || []).length) {
+    showIssuesEmpty('Add a project first',
+      'Issue Tracking shows the GitHub Project board for each app in a project. Add your repo\'s folder as a project to start.',
+      { label: 'Add project folder…', onClick: () => runAddProjectFolder() });
+  } else if (!p) {
     showIssuesEmpty('Choose a project',
       'Issue Tracking shows the GitHub Project board for each app in the active project. Choose a project from the switcher in the top bar.');
   } else if (!app) {
