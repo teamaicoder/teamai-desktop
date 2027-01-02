@@ -18,7 +18,7 @@ const {
 } = require('./main/handlers');
 const { applyPtyInfo, isClaudeCommand, parseLsofCwd } = require('./renderer/session');
 const { fileRequestAllowed, appScriptAllowed, permissionAllowed, statusPageTrusted } = require('./main/web-guards');
-const { chatAgentCommand, writeChatFiles } = require('./main/chat-agent');
+const { chatAgentCommand, writeChatFiles, chatFolderAllowed } = require('./main/chat-agent');
 const net = require('net');
 const os = require('os');
 const { execFile, execFileSync } = require('child_process');
@@ -422,6 +422,9 @@ ipcMain.handle('issues:chat-command', (event, { slug, app: appName } = {}) => {
   const entry = loadProjectApps(project).apps.find(a => a.name === appName);
   const folder = entry && entry.paths.find(p => p.exists);
   if (!folder) return { ok: false, error: `${appName} has no folder on this computer, so the chat has nowhere to start.` };
+  if (!chatFolderAllowed(folder.path, project.root)) {
+    return { ok: false, error: `${appName}'s folder is outside the project's folder (or is your home folder), so the chat won't start there. Check teamaicoder.json.` };
+  }
   const repos = (project.repos || []).map(r => r.repo).filter(r => typeof r === 'string' && r.includes('/'));
   const own = repos.filter(r => r.split('/')[1] === appName);
   const boardUrl = (prefs.issueBoards[slug] || {})[appName] || null;
