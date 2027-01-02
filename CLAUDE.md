@@ -33,7 +33,8 @@ The app follows Electron's standard two-process model with strict context isolat
 
 **Main process** (`main.js`, `main/handlers.js`)
 - `main.js` — creates the `BrowserWindow`, registers all `ipcMain` handlers, manages the PTY map (`ptys: Map<id, pty>`), and pipes renderer console output to the terminal.
-- `main/handlers.js` — pure Node functions for fs, prefs, git (`exec git rev-parse`), and PTY lifecycle. Designed to be injectable for tests (no Electron imports; `nodePty` and `ptys` are passed in explicitly).
+- `main/handlers.js` — pure Node functions for fs, prefs, git (`execFile git rev-parse`: never through a shell, as folder names come from untrusted repos), and PTY lifecycle.
+- `main/web-guards.js` — pure rules main.js attaches to the sessions: the main window runs only the app's own scripts; a local page in a browser tab loads files only from its own folder and below (no hidden files, nothing when the page is in the home folder or root); every session refuses permissions except copying and full screen; a Status tab's `teamaicoder://` links act only while it shows a local page or a page on the configured board's site. Designed to be injectable for tests (no Electron imports; `nodePty` and `ptys` are passed in explicitly).
 
 **Preload** (`preload.js`)
 - Exposes `window.api` to the renderer via `contextBridge`. This is the only bridge between the sandboxed renderer and Node. All calls go through IPC channels prefixed by domain: `fs:*`, `prefs:*`, `git:*`, `pty:*`, `md:*`, `dialog:*`, `browser:*`, `workbench:*`, `projects:*`, `preview:*` (`preview:open`, pages sent from terminals), `home:*` (status boards).

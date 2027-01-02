@@ -28,6 +28,7 @@ function hostileRepo() {
     '<a href="javascript:document.title=\'PWNED link\'" id="project-switcher" name="api">click</a>',
     '<form action="https://example.com"><button>Go</button></form>',
     '<style>body { display: none }</style>',
+    '<a href="&#1;javascript:document.title=\'PWNED ctl\'">ctl</a> <a href="java&#9;script:document.title=\'PWNED tab\'">tab</a>',
     '<svg onload="document.title=\'PWNED svg\'"><circle r="4"/></svg>',
     '<details open><summary>More</summary><p>Still <strong>shown</strong></p></details>',
     '',
@@ -73,7 +74,8 @@ test.describe('main window security', () => {
       await expect(body.locator('iframe, object, embed, script, style, form, button, svg')).toHaveCount(0);
       expect(await body.evaluate(el => [...el.querySelectorAll('*')].some(n =>
         [...n.attributes].some(a => /^on/i.test(a.name) || a.name === 'id' || a.name === 'name' || a.name === 'style')))).toBe(false);
-      await expect(body.locator('a[href^="javascript:"]')).toHaveCount(0);
+      expect(await body.evaluate(el => [...el.querySelectorAll('a[href]')].map(a => a.getAttribute('href'))
+        .filter(h => /script:/i.test(h.replace(/[\u0000-\u0020\u007f]/g, ''))))).toEqual([]);
 
       // Ordinary Markdown still renders
       await expect(body.locator('details summary')).toHaveText('More');
@@ -100,6 +102,21 @@ test.describe('main window security', () => {
       await win.waitForTimeout(1500);
       expect(await win.title()).toBe('TeamAICoder');
       expect(win.frames().map(f => f.url())).not.toContain(repo.evilUrl);
+    } finally {
+      repo.cleanup();
+    }
+  });
+
+  test('a frame written into the page can\'t run scripts from the disk', async () => {
+    const repo = hostileRepo();
+    try {
+      await win.evaluate(url => {
+        const f = document.createElement('iframe');
+        f.srcdoc = `<script src="${url}"></scr` + 'ipt>';
+        document.body.appendChild(f);
+      }, `file://${path.join(repo.dir, 'evil.js')}`);
+      await win.waitForTimeout(1500);
+      expect(await win.title()).toBe('TeamAICoder');
     } finally {
       repo.cleanup();
     }
@@ -159,6 +176,67 @@ test.describe('main window security', () => {
       await expect(preview.locator('p')).toHaveText('evil');
       await win.waitForTimeout(500);
       expect(await win.title()).toBe('TeamAICoder');
+    } finally {
+      repo.cleanup();
+    }
+  });
+
+  // A local page opened in a browser tab (as a terminal tool might open one)
+  async function runInBrowserTab(pageFile) {
+    const id = await win.evaluate(async url => {
+      const id = await window.api.browserCreate({});
+      window.api.browserNavigate(id, url);
+      return id;
+    }, `file://${pageFile}`);
+    let title = '';
+    await expect.poll(async () => {
+      title = await app.evaluate(({ webContents }, u) => {
+        const wc = webContents.getAllWebContents().find(w => w.getURL() === u);
+        return wc ? wc.getTitle() : '';
+      }, `file://${pageFile}`);
+      return title.startsWith('done');
+    }, { timeout: 10000 }).toBe(true);
+    await win.evaluate(i => window.api.browserDestroy(i), id);
+    return JSON.parse(title.slice(5));
+  }
+
+  test('a local page in a browser tab reads files in its own folder only', async () => {
+    const repo = hostileRepo();
+    try {
+      const docs = path.join(repo.dir, 'docs');
+      fs.mkdirSync(docs);
+      fs.writeFileSync(path.join(repo.dir, 'secret.txt'), 'SECRET');
+      fs.writeFileSync(path.join(docs, '.env'), 'SECRET');
+      fs.writeFileSync(path.join(docs, 'data.txt'), 'DATA');
+      fs.writeFileSync(path.join(docs, 'page.js'), `
+        const get = u => fetch(u).then(r => r.text()).catch(() => 'blocked');
+        Promise.all([get('data.txt'), get('../secret.txt'), get('.env'), get('file:///etc/hostname')])
+          .then(r => { document.title = 'done ' + JSON.stringify(r); });
+      `);
+      fs.writeFileSync(path.join(docs, 'page.html'), '<script src="page.js"></script>');
+      const [own, above, hidden, system] = await runInBrowserTab(path.join(docs, 'page.html'));
+      expect(own).toBe('DATA');
+      expect([above, hidden, system]).toEqual(['blocked', 'blocked', 'blocked']);
+    } finally {
+      repo.cleanup();
+    }
+  });
+
+  test('pages in a browser tab get no permissions without the app', async () => {
+    const repo = hostileRepo();
+    try {
+      fs.writeFileSync(path.join(repo.dir, 'perm.js'), `
+        Promise.all([
+          Notification.requestPermission(),
+          navigator.clipboard.readText().then(() => 'read', () => 'refused'),
+          navigator.permissions.query({ name: 'geolocation' }).then(s => s.state),
+        ]).then(r => { document.title = 'done ' + JSON.stringify(r); });
+      `);
+      fs.writeFileSync(path.join(repo.dir, 'perm.html'), '<script src="perm.js"></script>');
+      const [notify, clip, geo] = await runInBrowserTab(path.join(repo.dir, 'perm.html'));
+      expect(notify).toBe('denied');
+      expect(clip).toBe('refused');
+      expect(geo).not.toBe('granted');
     } finally {
       repo.cleanup();
     }

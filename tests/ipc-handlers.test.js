@@ -405,6 +405,18 @@ describe('loadPrefs', () => {
 // ── savePrefs ─────────────────────────────────────────────────────────────────
 
 describe('savePrefs', () => {
+  test('the file is readable by this user only', () => {
+    const tmp = mkTmp();
+    try {
+      const p = path.join(tmp, 'prefs.json');
+      fs.writeFileSync(p, '{}', { mode: 0o644 });
+      savePrefs(p, { starredFolders: [], lastOpenFolder: null });
+      expect(fs.statSync(p).mode & 0o777).toBe(0o600);
+    } finally {
+      rmTmp(tmp);
+    }
+  });
+
   let tmp;
   beforeEach(() => { tmp = mkTmp(); });
   afterEach(() => rmTmp(tmp));
@@ -440,6 +452,23 @@ describe('savePrefs', () => {
 // ── gitBranch ─────────────────────────────────────────────────────────────────
 
 describe('gitBranch', () => {
+  test('a folder name is never run as a shell command', async () => {
+    const tmp = mkTmp();
+    try {
+      // Runs in the test's cwd if it is ever passed to a shell
+      const evil = path.join(tmp, '$(touch ran)"; touch ran2; "`touch ran3`');
+      fs.mkdirSync(evil);
+      expect(await gitBranch(evil)).toBeNull();
+      await new Promise(r => setTimeout(r, 200));
+      for (const f of ['ran', 'ran2', 'ran3']) {
+        expect(fs.existsSync(path.join(tmp, f))).toBe(false);
+        expect(fs.existsSync(path.join(process.cwd(), f))).toBe(false);
+      }
+    } finally {
+      rmTmp(tmp);
+    }
+  });
+
   test('returns null for a non-existent directory', async () => {
     expect(await gitBranch('/no/such/path/ever')).toBeNull();
   });
