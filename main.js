@@ -1,6 +1,6 @@
 'use strict';
 
-const { app, BrowserWindow, ipcMain, dialog, Menu, MenuItem, clipboard, shell, session, WebContentsView } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, Menu, MenuItem, clipboard, shell, session, WebContentsView, safeStorage, net: electronNet } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const {
@@ -13,10 +13,14 @@ const {
   parseOpenRequest,
   HOME_SECTIONS, parseRenderedPage, fillProjectCommand, outputTail,
   isAppUrl, parseAppUrl, claudeCommand, actionFollowup, lastLine, addInAppMarker, stripInAppMarker,
-  gitBranch,
+  gitBranch, claudeSessionOf,
   ptySpawn, ptyWrite, ptyResize, ptyKill,
 } = require('./main/handlers');
 const { applyPtyInfo, isClaudeCommand, parseLsofCwd } = require('./renderer/session');
+const { fileRequestAllowed, appScriptAllowed, permissionAllowed, statusPageTrusted } = require('./main/web-guards');
+const { chatAgentCommand, writeChatFiles, chatFolderAllowed } = require('./main/chat-agent');
+const updateCheck = require('./main/update-check');
+const githubAuth = require('./main/github-auth');
 const net = require('net');
 const os = require('os');
 const { execFile, execFileSync } = require('child_process');
@@ -29,7 +33,10 @@ const TEST_OFFSCREEN = IS_TEST && process.platform === 'linux';
 // Tests point userData at a temp dir so they never touch real preferences or sessions
 if (IS_TEST && process.env.TAC_USER_DATA) app.setPath('userData', process.env.TAC_USER_DATA);
 
-if (!IS_TEST && !app.isPackaged && process.env.NODE_ENV !== 'production') {
+// `npm run dev` passes --dev: hot reload and DevTools. `npm start` runs without them.
+const IS_DEV = !IS_TEST && !app.isPackaged && process.argv.includes('--dev');
+
+if (IS_DEV) {
   try {
     require('electron-reload')(__dirname, {
       electron: require('electron'),
@@ -103,7 +110,8 @@ function createWindow() {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,  // renderer JS cannot access Node — the real security boundary
       nodeIntegration: false,
-      sandbox: false,           // preload needs require('path'), require('os'), require('marked')
+      sandbox: true,            // the preload uses only contextBridge and ipcRenderer; tests/ui/security.test.js checks this
+      spellcheck: false,        // the editors and terminals don't need it (see noDictionaryDownload)
     },
   });
 
@@ -125,19 +133,43 @@ function createWindow() {
   win.webContents.on('preload-error', (_, preloadPath, error) => {
     console.error(`[main] preload-error in ${preloadPath}:`, error);
   });
-  win.webContents.on('did-finish-load', () => console.log('[main] renderer finished loading'));
+  win.webContents.on('did-finish-load', () => {
+    console.log('[main] renderer finished loading');
+    checkForUpdate();
+  });
 
-  // Block any attempt to navigate away from index.html (e.g. clicking an unhandled link)
+  // Never navigate away from index.html. A web link (such as the install link
+  // in Build's intro) opens in the system browser instead.
   win.webContents.on('will-navigate', (e, url) => {
     const indexUrl = `file://${path.join(__dirname, 'renderer', 'index.html')}`;
     if (!url.startsWith(indexUrl)) {
       console.log(`[main] blocked navigation to ${url}`);
       e.preventDefault();
+      openExternalIfWeb(url);
+    }
+  });
+
+  // No frame may load in this window except an HTML file the user opened in a
+  // preview tab (preview:allow-frame). Markdown and other file content is
+  // shown here too, so this stops a frame reaching window.api.
+  // The main window never opens other windows: web links go to the system
+  // browser, everything else (including links in an HTML preview) is dropped
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    console.log(`[main] blocked window.open ${url}`);
+    openExternalIfWeb(url);
+    return { action: 'deny' };
+  });
+
+  win.webContents.on('will-frame-navigate', details => {
+    if (details.isMainFrame) return;
+    if (!isAllowedPreviewFrame(details.url)) {
+      console.log(`[main] blocked frame ${details.url}`);
+      details.preventDefault();
     }
   });
 
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
-  if (!IS_TEST && !app.isPackaged) win.webContents.openDevTools({ mode: 'detach' });
+  if (IS_DEV) win.webContents.openDevTools({ mode: 'detach' });
 }
 
 // ── Open-in-preview socket ────────────────────────────────────────────────────
@@ -192,14 +224,196 @@ function startOpenSocket() {
   });
 }
 
+// ── GitHub sign-in (device flow) ──────────────────────────────────────────────
+// The token stays in main: the renderer only ever sees the account. Tests
+// point the flow at a stub server (TAC_GITHUB_URL, TAC_GITHUB_API_URL) and use
+// a stand-in for safeStorage, so they never reach GitHub or the real keychain.
+
+const GH_URL = (IS_TEST && process.env.TAC_GITHUB_URL) || githubAuth.GITHUB_URL;
+const GH_API_URL = (IS_TEST && process.env.TAC_GITHUB_API_URL) || githubAuth.GITHUB_API_URL;
+const GH_CLIENT_ID = githubAuth.githubClientId(require('./package.json'));
+
+const testSafeStorage = {
+  isEncryptionAvailable: () => true,
+  getSelectedStorageBackend: () => 'test',
+  encryptString: s => Buffer.from(`test:${s}`),
+  decryptString: b => b.toString().replace(/^test:/, ''),
+};
+
+let ghStore;
+function githubStore() {
+  // safeStorage can only be used once the app is ready
+  if (!ghStore) {
+    ghStore = githubAuth.createTokenStore({
+      safeStorage: IS_TEST ? testSafeStorage : safeStorage,
+      file: path.join(app.getPath('userData'), 'github-token.bin'),
+    });
+  }
+  return ghStore;
+}
+
+const ghFetch = (url, opts) => electronNet.fetch(url, opts);
+let ghAccount = null;     // { login, name, htmlUrl } once checked this run
+let ghPending = null;     // { userCode, verificationUri, cancelled }
+
+async function githubStatus() {
+  const base = { configured: !!GH_CLIENT_ID, persistent: githubStore().persistent() };
+  if (ghPending) return { ...base, signedIn: false, pending: { userCode: ghPending.userCode, verificationUri: ghPending.verificationUri } };
+  const token = githubStore().load();
+  if (!token) return { ...base, signedIn: false };
+  if (!ghAccount) {
+    try {
+      ghAccount = await githubAuth.fetchAccount({ fetch: ghFetch, token, apiUrl: GH_API_URL, userAgent: `TeamAICoder/${app.getVersion()}` });
+    } catch (e) {
+      console.warn(`[main] github:status ${e.message}`);
+      return { ...base, signedIn: true, account: null, offline: true };
+    }
+    if (!ghAccount) {
+      // GitHub no longer accepts the token (revoked from github.com): forget it
+      githubStore().clear();
+      return { ...base, signedIn: false, revoked: true };
+    }
+  }
+  return { ...base, signedIn: true, account: ghAccount };
+}
+
+ipcMain.handle('github:status', () => githubStatus());
+
+ipcMain.handle('github:sign-in', async () => {
+  if (!GH_CLIENT_ID) return { ok: false, message: "GitHub sign-in isn't set up in this build yet." };
+  if (ghPending) return { ok: true, userCode: ghPending.userCode, verificationUri: ghPending.verificationUri };
+  let code;
+  try {
+    code = await githubAuth.requestDeviceCode({ fetch: ghFetch, clientId: GH_CLIENT_ID, baseUrl: GH_URL });
+  } catch (e) {
+    console.warn(`[main] github:sign-in ${e.code || ''} ${e.message}`);
+    return { ok: false, message: e instanceof githubAuth.SignInError ? e.message : "Couldn't reach GitHub. Check the connection and try again." };
+  }
+  const pending = { userCode: code.userCode, verificationUri: code.verificationUri, cancelled: false };
+  ghPending = pending;
+  githubAuth.pollForToken({
+    fetch: ghFetch, clientId: GH_CLIENT_ID, baseUrl: GH_URL,
+    deviceCode: code.deviceCode, interval: code.interval, expiresIn: code.expiresIn,
+    sleep: ms => new Promise(r => setTimeout(r, ms)),
+    isCancelled: () => pending.cancelled,
+  }).then(async token => {
+    if (pending.cancelled) return;   // cancelled or signed out while GitHub answered
+    const saved = githubStore().save(token);
+    ghAccount = null;
+    ghPending = null;
+    console.log(`[main] github: signed in (${saved ? 'keychain' : 'this run only'})`);
+    sendToWindows('github:event', { type: 'signed-in', status: await githubStatus() });
+  }).catch(e => {
+    if (ghPending === pending) ghPending = null;
+    if (e.code === 'cancelled') return;
+    console.warn(`[main] github: sign-in failed ${e.code || ''}`);
+    sendToWindows('github:event', { type: 'error', message: e instanceof githubAuth.SignInError ? e.message : "Couldn't reach GitHub. Check the connection and try again." });
+  });
+  return { ok: true, userCode: code.userCode, verificationUri: code.verificationUri };
+});
+
+// Copy the code and open GitHub's device page in the system browser
+ipcMain.handle('github:open-verification', () => {
+  if (!ghPending) return false;
+  clipboard.writeText(ghPending.userCode);
+  shell.openExternal(ghPending.verificationUri);
+  return true;
+});
+
+ipcMain.handle('github:cancel', () => {
+  if (ghPending) ghPending.cancelled = true;
+  ghPending = null;
+  return true;
+});
+
+// Sign out forgets the token here. Revoking it needs the client secret, which
+// the app doesn't have, so the renderer offers GitHub's page for that.
+ipcMain.handle('github:sign-out', () => {
+  // A sign-in still waiting for approval must not complete after this
+  if (ghPending) ghPending.cancelled = true;
+  ghPending = null;
+  githubStore().clear();
+  ghAccount = null;
+  console.log('[main] github: signed out');
+  return { revokeUrl: GH_CLIENT_ID ? githubAuth.revokeUrl(GH_CLIENT_ID) : null };
+});
+
+ipcMain.handle('github:open-revoke', () => {
+  if (GH_CLIENT_ID) shell.openExternal(githubAuth.revokeUrl(GH_CLIENT_ID));
+});
+
 app.whenReady().then(() => {
+  app.setAboutPanelOptions({ applicationName: 'TeamAICoder', applicationVersion: app.getVersion(), website: 'https://teamaicoder.com' });
   console.log('[main] app ready, creating window');
   startOpenSocket();
   // The packaged app takes its icon from the bundle; when run from source, set the Dock icon here
   if (process.platform === 'darwin' && !app.isPackaged) app.dock.setIcon(path.join(__dirname, 'build', 'icon.png'));
   addWorkbenchMenu();
+  guardAppSession();
   createWindow();
 });
+
+// Chromium's own spell checker (Windows and Linux) downloads its dictionaries
+// from Google the first time a text box gets focus, a request the user never
+// asked for. It's off there; macOS uses the system's spell checker, which
+// downloads nothing, so it stays on.
+function noDictionaryDownload(ses) {
+  if (process.platform === 'darwin') return;
+  // Point any download at a local address that answers nothing, then turn it off
+  ses.setSpellCheckerDictionaryDownloadURL('http://127.0.0.1:9/');
+  ses.setSpellCheckerLanguages([]);
+  ses.setSpellCheckerEnabled(false);
+}
+
+// Every session refuses permission requests it doesn't need
+function denyPermissions(ses) {
+  ses.setPermissionRequestHandler((_wc, permission, callback) => {
+    const ok = permissionAllowed(permission);
+    if (!ok) console.log(`[main] refused permission ${permission}`);
+    callback(ok);
+  });
+  ses.setPermissionCheckHandler((_wc, permission) => permissionAllowed(permission));
+}
+
+// The main window's session: only the app's own scripts run in it
+function guardAppSession() {
+  const ses = session.defaultSession;
+  denyPermissions(ses);
+  noDictionaryDownload(ses);
+  ses.webRequest.onBeforeRequest({ urls: ['<all_urls>'] }, (details, callback) => {
+    if (details.url.startsWith('file:')) {
+      const cancel = details.resourceType === 'script' && !appScriptAllowed(details.url, __dirname);
+      if (cancel) console.log(`[main] blocked script ${details.url}`);
+      return callback({ cancel });
+    }
+    // The main window itself loads nothing from the web. A previewed HTML file
+    // may, but only after the user presses Load remote content for it: loading
+    // lets the file's author see it was opened. Requests made by main itself
+    // (no web contents) aren't affected.
+    if (!details.webContents || !/^(https?|wss?):/i.test(details.url)) return callback({});
+    const preview = previewPathOfFrame(details.frame);
+    if (preview && previewRemoteAllowed.has(preview)) return callback({});
+    if (preview && !previewRemoteNotified.has(preview)) {
+      previewRemoteNotified.add(preview);
+      try { details.webContents.send('preview:remote-blocked', { path: preview }); } catch {}
+    }
+    console.log(`[main] blocked web request from the main window ${details.url.slice(0, 200)}`);
+    callback({ cancel: true });
+  });
+}
+
+// The previewed HTML file a frame belongs to (itself or an ancestor), or null
+function previewPathOfFrame(frame) {
+  for (let f = frame; f; f = f.parent) {
+    try {
+      const u = new URL(f.url);
+      if (u.protocol !== 'file:') continue;
+      const p = path.resolve(require('url').fileURLToPath(u));
+      if (previewFrames.has(p)) return p;
+    } catch {}
+  }
+  return null;
+}
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
 app.on('activate', () => {
   if (BrowserWindow.getAllWindows().length === 0) { rendererReady = false; createWindow(); }
@@ -208,9 +422,46 @@ app.on('activate', () => {
 // ── Markdown (in main so marked never touches the renderer/preload context) ──
 
 ipcMain.handle('md:render', (_, text) => {
-  if (!marked) return `<pre>${text}</pre>`;
+  if (typeof text !== 'string') return '';
+  if (!marked) return '';
   return marked.parse(text, { breaks: true });
 });
+
+ipcMain.on('app:homedir', event => { event.returnValue = app.getPath('home'); });
+
+// HTML files the user has opened in a preview tab, the only frames the main
+// window may load. The preview iframe is sandboxed without scripts.
+const previewFrames = new Set();
+
+// Web content for one previewed HTML file: off for every new preview, on only
+// while the user has pressed Load remote content for it; never remembered
+const previewRemoteAllowed = new Set();
+const previewRemoteNotified = new Set();
+ipcMain.handle('preview:remote', (_, { path: filePath, allow } = {}) => {
+  if (typeof filePath !== 'string' || !path.isAbsolute(filePath)) return false;
+  const p = path.resolve(filePath);
+  previewRemoteNotified.delete(p);
+  if (allow === true) previewRemoteAllowed.add(p);
+  else previewRemoteAllowed.delete(p);
+  return true;
+});
+
+ipcMain.handle('preview:allow-frame', (_, filePath) => {
+  if (typeof filePath !== 'string' || !path.isAbsolute(filePath)) return false;
+  if (!/\.html?$/i.test(filePath)) return false;
+  previewFrames.add(path.resolve(filePath));
+  return true;
+});
+
+function isAllowedPreviewFrame(url) {
+  try {
+    const u = new URL(url);
+    if (u.protocol !== 'file:') return false;
+    return previewFrames.has(path.resolve(require('url').fileURLToPath(u)));
+  } catch {
+    return false;
+  }
+}
 
 // ── File system ───────────────────────────────────────────────────────────────
 
@@ -238,12 +489,12 @@ console.log('[main] prefs path:', prefsPath);
 
 ipcMain.handle('prefs:load', () => {
   const result = loadPrefs(prefsPath);
-  console.log('[main] prefs:load →', JSON.stringify(result));
+  console.log('[main] prefs:load');
   return result;
 });
 
 ipcMain.handle('prefs:save', (_, data) => {
-  console.log('[main] prefs:save', JSON.stringify(data));
+  console.log('[main] prefs:save');
   try { savePrefs(prefsPath, data); }
   catch (e) { console.error('[main] prefs:save failed:', e.message); }
 });
@@ -264,8 +515,8 @@ ipcMain.handle('projects:import', async (event, { portfolioDir, workspaceRoot, e
   const win = BrowserWindow.fromWebContents(event.sender);
   if (pick || !portfolioDir) {
     const res = await dialog.showOpenDialog(win, {
-      title: 'Choose your portfolio folder',
-      message: 'The folder of project files (<slug>.md), or the repo that contains portfolio/',
+      title: 'Choose your folder of project files',
+      message: 'A folder with one <slug>.md file per project. To add one repo, use Add project folder instead.',
       defaultPath: portfolioDir || defaultWorkspaceRoot(),
       properties: ['openDirectory'],
     });
@@ -340,6 +591,36 @@ function watchAppsFile(file) {
 
 // Where each section opens for a project (its conventional sub-folder, else
 // the project folder). Looked up by slug in prefs on disk.
+// The Issues chat agent for one app: its folder and the command that starts
+// Claude Code there. Built from prefs on disk, never from page content.
+// → { ok: true, cwd, command } or { ok: false, error }
+ipcMain.handle('issues:chat-command', (event, { slug, app: appName, session = null, resume = false } = {}) => {
+  const prefs = loadPrefs(prefsPath);
+  const project = prefs.projects.find(p => p.slug === slug);
+  if (!project) return { ok: false, error: 'Choose a project first.' };
+  const entry = loadProjectApps(project).apps.find(a => a.name === appName);
+  const folder = entry && entry.paths.find(p => p.exists);
+  if (!folder) return { ok: false, error: `${appName} has no folder on this computer, so the chat has nowhere to start.` };
+  if (!chatFolderAllowed(folder.path, project.root)) {
+    return { ok: false, error: `${appName}'s folder is outside the project's folder (or is your home folder), so the chat won't start there. Check teamaicoder.json.` };
+  }
+  const repos = (project.repos || []).map(r => r.repo).filter(r => typeof r === 'string' && r.includes('/'));
+  const own = repos.filter(r => r.split('/')[1] === appName);
+  const boardUrl = (prefs.issueBoards[slug] || {})[appName] || null;
+  // This start's rules and brief, written afresh in the app's data folder
+  const rulesDir = path.join(app.getPath('userData'), 'chat', require('crypto').createHash('sha256').update(`${slug}\0${appName}`).digest('hex').slice(0, 16));
+  let files;
+  try {
+    files = writeChatFiles(rulesDir, { project: project.title || slug, app: appName, repos: own.length ? own : repos, boardUrl });
+  } catch (e) {
+    console.error('[main] issues:chat-command could not write the chat rules:', e.message);
+    return { ok: false, error: "Couldn't prepare the chat's rules, so it wasn't started." };
+  }
+  const command = chatAgentCommand({ ...files, sessionId: session, resume: resume === true });
+  console.log(`[main] issues:chat-command ${slug}/${appName} cwd="${folder.path}"`);
+  return { ok: true, cwd: folder.path, command };
+});
+
 ipcMain.handle('projects:section-folders', (event, { slug } = {}) => {
   const project = loadPrefs(prefsPath).projects.find(p => p.slug === slug);
   return project && project.root ? sectionStartFolders(project.root) : null;
@@ -694,19 +975,26 @@ function cwdOf(pid, out) {
   }
   return parseLsofCwd(out);
 }
+// A terminal running claude: which conversation, from Claude Code's own record
+function withClaudeSession(info, fgPid) {
+  if (!info.claude) return info;
+  const id = claudeSessionOf(fgPid, info.cwd);
+  return id ? { ...info, claudeSession: id } : info;
+}
+
 async function ptyInfo(pty) {
   const pid = pty.pid;
   const tpgid = parseInt((await runAsync('ps', ['-o', 'tpgid=', '-p', String(pid)])).trim(), 10);
   const fg = tpgid > 0 && tpgid !== pid ? await runAsync('ps', ['-o', 'args=', '-p', String(tpgid)]) : '';
   const lsof = process.platform === 'linux' ? '' : await runAsync('lsof', ['-a', '-p', String(pid), '-d', 'cwd', '-Fn']);
-  return { cwd: cwdOf(pid, lsof), claude: isClaudeCommand(fg) };
+  return withClaudeSession({ cwd: cwdOf(pid, lsof), claude: isClaudeCommand(fg) }, tpgid);
 }
 function ptyInfoSync(pty) {
   const pid = pty.pid;
   const tpgid = parseInt(runSync('ps', ['-o', 'tpgid=', '-p', String(pid)]).trim(), 10);
   const fg = tpgid > 0 && tpgid !== pid ? runSync('ps', ['-o', 'args=', '-p', String(tpgid)]) : '';
   const lsof = process.platform === 'linux' ? '' : runSync('lsof', ['-a', '-p', String(pid), '-d', 'cwd', '-Fn']);
-  return { cwd: cwdOf(pid, lsof), claude: isClaudeCommand(fg) };
+  return withClaudeSession({ cwd: cwdOf(pid, lsof), claude: isClaudeCommand(fg) }, tpgid);
 }
 
 ipcMain.handle('pty:info', async (_, ids) => {
@@ -758,6 +1046,16 @@ function previewSession() {
   if (!previewSessionReady) {
     previewSessionReady = true;
     ses.setUserAgent(chromeUserAgent(ses.getUserAgent()));
+    denyPermissions(ses);
+    noDictionaryDownload(ses);
+    // A local page may load files from its own folder, not others on the disk
+    ses.webRequest.onBeforeRequest({ urls: ['file://*/*'] }, (details, callback) => {
+      if (details.resourceType === 'mainFrame') return callback({});
+      const page = details.webContents ? details.webContents.getURL() : '';
+      const cancel = !fileRequestAllowed(details.url, page, os.homedir());
+      if (cancel) console.log(`[main] blocked file request ${details.url}`);
+      callback({ cancel });
+    });
     // Google sign-in blocks embedded Chromium; present as Firefox there
     ses.webRequest.onBeforeSendHeaders({ urls: FIREFOX_SIGN_IN_URLS }, (details, callback) => {
       callback({ requestHeaders: signInRequestHeaders(details.requestHeaders) });
@@ -777,7 +1075,7 @@ function previewSession() {
 }
 
 function previewWebPreferences() {
-  return { nodeIntegration: false, contextIsolation: true, sandbox: true, session: previewSession() };
+  return { nodeIntegration: false, contextIsolation: true, sandbox: true, spellcheck: process.platform === 'darwin', session: previewSession() };
 }
 
 // Popups and new-tab links from preview pages. Sign-in popups become child
@@ -788,7 +1086,7 @@ function previewWebPreferences() {
 function handlePreviewWindowOpen(contents, parentWin, onNewTab, homeSection = null) {
   guardAppLinks(contents, homeSection);
   contents.setWindowOpenHandler(details => {
-    if (handleAppUrl(details.url, homeSection)) return { action: 'deny' };
+    if (handleAppUrl(details.url, trustedHomeSection(contents, homeSection))) return { action: 'deny' };
     if (windowOpenTarget(details) === 'tab') {
       onNewTab(details.url);
       return { action: 'deny' };
@@ -809,6 +1107,14 @@ function handlePreviewWindowOpen(contents, parentWin, onNewTab, homeSection = nu
   });
 }
 
+// The Status section a view's teamaicoder:// links act for: only while it shows
+// the board (a local page, or a page on the configured board's site)
+function trustedHomeSection(contents, homeSection) {
+  if (!homeSection) return null;
+  const cfg = loadPrefs(prefsPath).sectionHome[homeSection];
+  return statusPageTrusted(contents.getURL(), cfg && cfg.page) ? homeSection : null;
+}
+
 // teamaicoder:// navigations (links, GET forms) never leave the page: a Status
 // view acts on them, any other view drops them. In a Status view, file://
 // links get the in-app marker.
@@ -817,7 +1123,7 @@ function guardAppLinks(contents, homeSection) {
     const { url, isMainFrame } = details;
     if (isAppUrl(url)) {
       details.preventDefault();
-      handleAppUrl(url, isMainFrame ? homeSection : null);
+      handleAppUrl(url, isMainFrame ? trustedHomeSection(contents, homeSection) : null);
       return;
     }
     if (homeSection && isMainFrame) {
@@ -945,6 +1251,8 @@ function getWorkbenchView() {
   workbenchView = new WebContentsView({
     webPreferences: { nodeIntegration: false, contextIsolation: true, partition: 'persist:workbench' },
   });
+  denyPermissions(workbenchView.webContents.session);
+  noDictionaryDownload(workbenchView.webContents.session);
   const wc = workbenchView.webContents;
 
   // Links that leave the dashboard open in the system browser, not inside the app
@@ -999,6 +1307,20 @@ ipcMain.on('workbench:hide', event => {
 // Menu bar: Workbench → Set Workbench URL… / Reload Workbench
 function addWorkbenchMenu() {
   const menu = Menu.getApplicationMenu() || new Menu();
+  // Files and folders whose names start with a dot (.git, .cache…) are hidden
+  // in the sidebar unless this is on
+  const view = menu.items.find(item => item.role === 'viewmenu' || item.label === 'View');
+  if (view && view.submenu) {
+    view.submenu.append(new MenuItem({ type: 'separator' }));
+    view.submenu.append(new MenuItem({
+      id: 'view-show-hidden',
+      label: 'Show Hidden Files',
+      type: 'checkbox',
+      accelerator: 'CmdOrCtrl+Shift+.',
+      checked: loadPrefs(prefsPath).showHidden,
+      click: item => sendToWindows('view:show-hidden', { on: item.checked }),
+    }));
+  }
   menu.append(new MenuItem({
     label: 'Workbench',
     submenu: [
@@ -1007,7 +1329,9 @@ function addWorkbenchMenu() {
     ],
   }));
   menu.append(new MenuItem({
-    label: 'Plan & Track',
+    // Windows and Linux read a single & as a keyboard-shortcut marker and hide it
+    label: process.platform === 'darwin' ? 'Plan & Track' : 'Plan && Track',
+    id: 'menu-plan',
     submenu: [
       { id: 'home-plan-set', label: 'Set Status Board…', click: () => sendToWindows('home:configure', { section: 'plan' }) },
       { id: 'home-plan-clear', label: 'Clear Status Board', click: () => sendToWindows('home:clear', { section: 'plan' }) },
@@ -1016,10 +1340,96 @@ function addWorkbenchMenu() {
   menu.append(new MenuItem({
     label: 'Projects',
     submenu: [
-      { id: 'projects-import', label: 'Import from Portfolio…', click: () => sendToWindows('projects:command', { type: 'import' }) },
-      { id: 'projects-reimport', label: 'Re-import Projects', click: () => sendToWindows('projects:command', { type: 'reimport' }) },
       { id: 'projects-add-folder', label: 'Add Project Folder…', click: () => sendToWindows('projects:command', { type: 'add-folder' }) },
+      { id: 'projects-import', label: 'Import Projects from Markdown Files…', click: () => sendToWindows('projects:command', { type: 'import' }) },
+      { id: 'projects-reimport', label: 'Re-import Projects', click: () => sendToWindows('projects:command', { type: 'reimport' }) },
     ],
   }));
+  addUpdateMenuItem(menu);
   Menu.setApplicationMenu(menu);
 }
+
+// ── New-version notice ────────────────────────────────────────────────────────
+// Off by default. When on, at most once a day, main asks GitHub's public
+// releases API for the latest release, with no cookies and no details about
+// the user, and the top bar links to the release page. Its state lives in its
+// own file, because the renderer rewrites the whole preferences file.
+// Tests set TAC_UPDATE_URL to a stub server; without it, test mode never checks.
+
+const UPDATE_URL = IS_TEST ? process.env.TAC_UPDATE_URL || null : updateCheck.RELEASES_URL;
+const updateStateFile = () => path.join(app.getPath('userData'), 'update-check.json');
+let updateOffered = null;      // { version, url } found this run
+let updateChecking = false;
+
+async function checkForUpdate() {
+  const state = updateCheck.loadState(updateStateFile());
+  if (!UPDATE_URL || updateChecking || !updateCheck.shouldCheck(state, Date.now())) return;
+  updateChecking = true;
+  updateCheck.saveState(updateStateFile(), { ...state, lastAt: Date.now() });
+  try {
+    const res = await electronNet.fetch(UPDATE_URL, {
+      headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'TeamAICoder' },
+      credentials: 'omit',
+      cache: 'no-store',
+      signal: AbortSignal.timeout(10000),
+    });
+    if (!res.ok) { console.log(`[main] update check: ${res.status}`); return; }
+    const offer = updateCheck.updateOffer(await res.json(), app.getVersion(), updateCheck.loadState(updateStateFile()).dismissed);
+    console.log(`[main] update check: ${offer ? `${offer.version} available` : 'up to date'}`);
+    if (offer) {
+      updateOffered = offer;
+      sendToWindows('update:available', offer);
+    }
+  } catch (e) {
+    console.log(`[main] update check failed: ${e.name}`);
+  } finally {
+    updateChecking = false;
+  }
+}
+
+function setUpdateChecks(enabled) {
+  const state = updateCheck.loadState(updateStateFile());
+  updateCheck.saveState(updateStateFile(), { ...state, enabled });
+  console.log(`[main] update checks ${enabled ? 'on' : 'off'}`);
+  if (enabled) checkForUpdate();
+  else if (updateOffered) { updateOffered = null; sendToWindows('update:available', null); }
+}
+
+// Help ▸ Check for New Versions (a check box, unticked by default)
+function addUpdateMenuItem(menu) {
+  let help = menu.items.find(i => i.role === 'help');
+  if (!help) {
+    help = new MenuItem({ role: 'help', submenu: [] });
+    menu.append(help);
+  }
+  const REPO = 'https://github.com/teamaicoder/teamai-desktop';
+  help.submenu.append(new MenuItem({ id: 'help-guide', label: 'Getting Started Guide', click: () => openExternalIfWeb(`${REPO}/blob/main/docs/getting-started.md`) }));
+  help.submenu.append(new MenuItem({ id: 'help-troubleshooting', label: 'Troubleshooting', click: () => openExternalIfWeb(`${REPO}/blob/main/docs/troubleshooting.md`) }));
+  help.submenu.append(new MenuItem({ id: 'help-report', label: 'Report a Problem…', click: () => openExternalIfWeb(`${REPO}/issues/new`) }));
+  help.submenu.append(new MenuItem({ type: 'separator' }));
+  help.submenu.append(new MenuItem({
+    id: 'update-check-auto',
+    label: 'Check for New Versions',
+    type: 'checkbox',
+    checked: updateCheck.loadState(updateStateFile()).enabled,
+    click: item => setUpdateChecks(item.checked),
+  }));
+  // macOS has About in the app menu already
+  if (process.platform !== 'darwin') {
+    help.submenu.append(new MenuItem({ type: 'separator' }));
+    help.submenu.append(new MenuItem({ id: 'help-about', label: 'About TeamAICoder', role: 'about' }));
+  }
+}
+
+ipcMain.handle('update:get', () => updateOffered);
+
+ipcMain.handle('update:open', () => {
+  if (updateOffered) shell.openExternal(updateOffered.url);
+});
+
+ipcMain.handle('update:dismiss', () => {
+  if (!updateOffered) return;
+  const state = updateCheck.loadState(updateStateFile());
+  updateCheck.saveState(updateStateFile(), { ...state, dismissed: updateOffered.version });
+  updateOffered = null;
+});

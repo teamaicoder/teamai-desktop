@@ -7,17 +7,19 @@
   "main": "main.js",
   "scripts": {
     "start": "electron .",
-    "dev": "electron .",
+    "dev": "electron . --dev",
     "setup": "node scripts/copy-vendor.js",
     "test": "jest --runInBand --testPathIgnorePatterns=tests/ui",
     "test:ui": "playwright test",
     "scan:leaks": "node scripts/leak-scan.js",
     "dist": "electron-builder --mac dir",
     "postinstall": "electron-rebuild -f",
-    "dist:release": "electron-builder --mac dmg zip --arm64 --x64 --publish never"
+    "dist:release": "electron-builder --mac dmg zip --arm64 --x64 --publish never",
+    "dist:linux": "umask 022 && electron-builder --linux deb --x64 --publish never"
   },
   "build": {
     "appId": "com.teamaicoder.app",
+    "afterPack": "build/after-pack.js",
     "productName": "TeamAICoder",
     "mac": {
       "category": "public.app-category.developer-tools",
@@ -63,7 +65,8 @@
       "!**/*.map"
     ],
     "dmg": {
-      "artifactName": "${productName}-${version}-mac-${arch}.${ext}"
+      "artifactName": "${productName}-${version}-mac-${arch}.${ext}",
+      "sign": true
     },
     "publish": [
       {
@@ -72,7 +75,39 @@
         "repo": "teamai-desktop",
         "releaseType": "draft"
       }
-    ]
+    ],
+    "linux": {
+      "target": "deb",
+      "category": "Development",
+      "icon": "build/icon.png",
+      "maintainer": "TeamAICoder (https://github.com/teamaicoder/teamai-desktop)",
+      "vendor": "TeamAICoder",
+      "synopsis": "Desktop workbench for running many projects with AI coding agents",
+      "artifactName": "${productName}-${version}-linux-${arch}-preview.${ext}",
+      "desktop": {
+        "entry": {
+          "StartupWMClass": "TeamAICoder"
+        }
+      },
+      "mimeTypes": [
+        "text/markdown"
+      ]
+    },
+    "deb": {
+      "depends": [
+        "libgtk-3-0t64 | libgtk-3-0",
+        "libnotify4",
+        "libnss3",
+        "libxss1",
+        "libxtst6",
+        "xdg-utils",
+        "libatspi2.0-0t64 | libatspi2.0-0",
+        "libuuid1",
+        "libsecret-1-0",
+        "libasound2t64 | libasound2"
+      ],
+      "priority": "optional"
+    }
   },
   "jest": {
     "testEnvironment": "node",
@@ -100,5 +135,9 @@
     "electron-reload": "^2.0.0-alpha.1",
     "jest": "^30.4.2",
     "playwright": "^1.60.0"
+  },
+  "homepage": "https://teamaicoder.com",
+  "teamaicoder": {
+    "githubClientId": ""
   }
 }

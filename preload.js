@@ -2,21 +2,20 @@
 
 console.log('[preload] starting');
 
+// The main window is sandboxed: this preload has no Node modules, only
+// Electron's contextBridge and ipcRenderer. Path helpers are in
+// renderer/paths.js (window.TacPaths); Markdown is rendered in main.
 const { contextBridge, ipcRenderer } = require('electron');
-const path = require('path');
-const os = require('os');
-const { marked } = require('marked');
 
-console.log('[preload] core requires OK');
+// Fixed for the life of the app, so asked for once
+const HOME = ipcRenderer.sendSync('app:homedir');
 
 try {
   contextBridge.exposeInMainWorld('api', {
-    // Path utilities
-    basename: p => path.basename(p),
-    extname:  p => path.extname(p).toLowerCase(),
-    dirname:  p => path.dirname(p),
-    join:     (...parts) => path.join(...parts),
-    homedir:  () => os.homedir(),
+    homedir: () => HOME,
+
+    // Let an HTML file the user opened load in a preview frame (see main.js)
+    allowHtmlPreview: filePath => ipcRenderer.invoke('preview:allow-frame', filePath),
 
     // File system
     listDir:      p              => ipcRenderer.invoke('fs:list',   p),
@@ -35,6 +34,20 @@ try {
     // Preferences
     loadPrefs: ()     => ipcRenderer.invoke('prefs:load'),
     savePrefs: data   => ipcRenderer.invoke('prefs:save', data),
+
+    // New-version notice (off unless turned on in Help)
+    updateGet:         () => ipcRenderer.invoke('update:get'),
+    updateOpen:        () => ipcRenderer.invoke('update:open'),
+    updateDismiss:     () => ipcRenderer.invoke('update:dismiss'),
+    onUpdateAvailable: cb => ipcRenderer.on('update:available', (_, p) => cb(p)),
+    // GitHub sign-in: the token stays in main, only the account comes back
+    githubStatus:           () => ipcRenderer.invoke('github:status'),
+    githubSignIn:           () => ipcRenderer.invoke('github:sign-in'),
+    githubOpenVerification: () => ipcRenderer.invoke('github:open-verification'),
+    githubCancel:           () => ipcRenderer.invoke('github:cancel'),
+    githubSignOut:          () => ipcRenderer.invoke('github:sign-out'),
+    githubOpenRevoke:       () => ipcRenderer.invoke('github:open-revoke'),
+    onGithubEvent:          cb => ipcRenderer.on('github:event', (_, p) => cb(p)),
 
     // Git
     gitBranch: p => ipcRenderer.invoke('git:branch', p),
@@ -84,8 +97,8 @@ try {
     // Pages opened from a terminal (teamai-open / $BROWSER): { url, ptyId }
     onPreviewOpen: cb => ipcRenderer.on('preview:open', (_, p) => cb(p)),
 
-    // Markdown → HTML (sync, runs in preload via marked)
-    renderMarkdown: text => marked.parse(text, { breaks: true }),
+    // Markdown → HTML, rendered in main; filter it with TacSafeHtml before showing it
+    renderMarkdown: text => ipcRenderer.invoke('md:render', String(text ?? '')),
 
     // PTY
     ptySpawn:  cwd            => ipcRenderer.invoke('pty:spawn', { cwd }),
@@ -93,6 +106,10 @@ try {
     ptyResize: (id, cols, rows) => ipcRenderer.send('pty:resize', { id, cols, rows }),
     ptyKill:   id             => ipcRenderer.send('pty:kill',   { id }),
     ptyInfo:   ids            => ipcRenderer.invoke('pty:info', ids),
+    previewRemote:       (p, allow) => ipcRenderer.invoke('preview:remote', { path: p, allow }),
+    onPreviewRemoteBlocked: cb => ipcRenderer.on('preview:remote-blocked', (_, msg) => cb(msg && msg.path)),
+    issuesChatCommand: (slug, app, session, resume) => ipcRenderer.invoke('issues:chat-command', { slug, app, session, resume }),
+    onShowHidden: cb => ipcRenderer.on('view:show-hidden', (_, msg) => cb(!!(msg && msg.on))),
 
     // Streaming PTY events
     onPtyData: cb => ipcRenderer.on('pty:data', (_, p) => cb(p)),

@@ -66,6 +66,21 @@ To check a packaged build still works, run the UI tests against it:
 TAC_EXECUTABLE="$PWD/dist/mac-arm64/TeamAICoder.app/Contents/MacOS/TeamAICoder" npm run test:ui
 ```
 
+## Linux (preview)
+
+Linux isn't a supported platform yet, but there's a `.deb` for Ubuntu and Debian on x64. Build it on Linux:
+
+```bash
+npm run dist:linux    # dist/TeamAICoder-<version>-linux-amd64-preview.deb
+sudo apt install ./dist/TeamAICoder-*-linux-amd64-preview.deb
+```
+
+It installs to `/opt/TeamAICoder`, adds `teamaicoder` to your PATH and puts TeamAICoder in the app menu. `sudo apt remove teamaicoder` removes it.
+
+**Chromium's sandbox stays on.** Ubuntu 24.04 stops apps from creating user namespaces unless AppArmor allows them, which is why `npm start` fails there with "The SUID sandbox helper binary was found, but is not configured correctly". The package installs an AppArmor profile, `/etc/apparmor.d/teamaicoder`, that allows them for `/opt/TeamAICoder/teamaicoder` and nothing else, as Chrome and VS Code do. On systems without that restriction it needs nothing extra. Don't run the app with `--no-sandbox`, and don't turn the restriction off for the whole system.
+
+The `Linux preview` workflow builds the package on every change to the build, installs it on a clean Ubuntu 24.04 machine with the restriction on, starts it from an empty home folder and checks the sandbox is in use (`build/check-linux-install.sh`).
+
 ## App icon
 
 The icon is drawn in `build/icon.svg`. electron-builder takes `build/icon.icns` for the app bundle, and `npm run dev` sets `build/icon.png` as the Dock icon. After editing the SVG, regenerate both (needs `rsvg-convert`, from `brew install librsvg`):

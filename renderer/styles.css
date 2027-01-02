@@ -89,6 +89,50 @@ html, body { height: 100%; overflow: hidden; font-family: -apple-system, BlinkMa
   border-bottom-color: var(--color-primary);
 }
 
+/* ── New-version notice (top bar) ────────────────────────────────────────── */
+.update-note {
+  margin-left: auto; flex-shrink: 0; display: flex; align-items: center;
+  border: 1px solid var(--color-border); border-radius: 6px; background: var(--color-surface);
+  font-size: 12px;
+}
+.update-note[hidden] { display: none; }
+.update-note button {
+  border: 0; background: none; font: inherit; cursor: pointer; padding: 4px 8px;
+  color: var(--color-on-surface);
+}
+.update-note-link:hover { text-decoration: underline; }
+.update-note-close { color: var(--color-on-surface-muted); border-left: 1px solid var(--color-border) !important; }
+/* ── GitHub account (top bar) ────────────────────────────────────────────── */
+.github-account {
+  margin-left: auto; flex-shrink: 0;
+  padding: 4px 10px; border: 1px solid var(--color-border); border-radius: 6px;
+  background: var(--color-surface); color: var(--color-on-surface-muted);
+  font: inherit; font-size: 12px; white-space: nowrap; cursor: pointer;
+}
+.github-account:hover { color: var(--color-on-surface); background: var(--color-hover); }
+.github-account.signed-in { color: var(--color-on-surface); }
+.github-panel {
+  position: fixed; z-index: 1000; width: 300px;
+  padding: 12px 14px; border: 1px solid var(--color-border); border-radius: 8px;
+  background: var(--color-surface); color: var(--color-on-surface);
+  box-shadow: 0 6px 20px rgba(0,0,0,0.15); font-size: 12.5px;
+}
+.github-panel h3 { margin: 0 0 8px; font-size: 13px; }
+.github-panel p { margin: 0 0 8px; line-height: 1.4; }
+.github-panel .gh-note { color: var(--color-on-surface-muted); }
+.github-panel .gh-code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 20px;
+  letter-spacing: 2px; text-align: center; padding: 6px; border-radius: 6px;
+  background: var(--color-surface-variant); user-select: all;
+}
+.github-panel .gh-actions { display: flex; gap: 6px; justify-content: flex-end; margin-top: 10px; }
+.github-panel .gh-btn {
+  padding: 5px 10px; border: 1px solid var(--color-border); border-radius: 5px;
+  background: var(--color-surface); color: var(--color-on-surface); font: inherit; cursor: pointer;
+}
+.github-panel .gh-btn.primary { background: var(--color-primary); border-color: var(--color-primary); color: #fff; }
+.github-panel a { color: var(--color-primary); }
+
 /* ── Section container ───────────────────────────────────────────────────── */
 #section-container {
   flex: 1;
@@ -536,6 +580,31 @@ html, body { height: 100%; overflow: hidden; font-family: -apple-system, BlinkMa
 }
 .split-divider:hover, .split-divider.dragging { background: var(--color-primary); }
 .split-preview { flex: 1; min-width: 0; }
+.remote-bar { display: flex; align-items: center; gap: 10px; padding: 6px 10px; background: #fff8e1; border-bottom: 1px solid #f0d98c; color: #5d4a00; font-size: 12px; }
+.remote-bar[hidden] { display: none; }
+.remote-bar span { flex: 1; }
+.split-hint {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  padding: 8px 10px;
+  background: #2b2f36;
+  border-bottom: 1px solid #3a3f47;
+  color: #e6e6e6;
+  font-size: 12px;
+}
+.split-hint-text { flex: 1 1 14em; }
+.split-hint-start {
+  padding: 3px 10px;
+  border: 0;
+  border-radius: 4px;
+  background: var(--color-primary);
+  color: #fff;
+  font: inherit;
+  cursor: pointer;
+}
+.split-hint-link { color: #9cc7ff; }
 .tab-chip.active.split-tab { border-bottom-color: var(--color-primary); }
 
 /* ── Tab content area ────────────────────────────────────────────────────── */
@@ -1089,6 +1158,17 @@ html, body { height: 100%; overflow: hidden; font-family: -apple-system, BlinkMa
 .issues-app[hidden] { display: none; }
 .issues-toolbar .workbench-btn:disabled { opacity: 0.4; cursor: default; }
 .issues-toolbar .workbench-btn[hidden] { display: none; }
+.issues-toolbar #issues-chat-btn.on { background: var(--color-primary); color: #fff; }
+.issues-body { flex: 1; min-height: 0; display: flex; }
+.issues-body .workbench-host { flex: 1; min-width: 0; }
+.issues-chat { flex: 0 0 40%; min-width: 280px; display: flex; flex-direction: column; background: #1e1e1e; border-left: 5px solid var(--color-border); }
+.issues-chat[hidden] { display: none; }
+.issues-chat .terminal-container { flex: 1; min-height: 0; }
+.issues-chat-bar { display: flex; align-items: center; gap: 10px; padding: 6px 10px; background: #2b2f36; color: #e6e6e6; font-size: 12px; }
+.issues-chat-title { font-weight: 600; }
+.issues-chat-rules { flex: 1; color: #aab4bd; }
+.issues-chat-close { border: 0; background: none; color: #e6e6e6; font-size: 16px; cursor: pointer; }
+.issues-chat-note { padding: 10px; color: #f0c674; font-size: 12px; }
 .issues-empty p { max-width: 460px; }
 .board-dialog .hint { font-size: 12px; color: var(--color-on-surface-muted); }
 
@@ -1108,3 +1188,24 @@ html, body { height: 100%; overflow: hidden; font-family: -apple-system, BlinkMa
 .section-intro-purpose { color: var(--color-on-surface); }
 .section-intro-now { font-size: 13px; }
 .section-intro-not-built { font-size: 13px; font-style: italic; }
+.section-intro-early { font-size: 13px; }
+.early-badge { display: inline-block; padding: 1px 8px; border-radius: 10px; background: var(--color-surface-variant); color: var(--color-on-surface-muted); font-size: 12px; margin-right: 4px; }
+/* Phases whose own view isn't built yet (TacSections.EARLY_SECTIONS) */
+.nav-tab.early:not(.active) { opacity: 0.55; }
+.nav-tab.early:hover { opacity: 1; }
+.nav-soon-menu { position: fixed; z-index: 1000; width: 320px; padding: 6px; border: 1px solid var(--color-border); border-radius: 8px; background: var(--color-surface); box-shadow: 0 6px 20px rgba(0,0,0,0.15); }
+.nav-soon-menu[hidden] { display: none; }
+.nav-soon-item { display: block; width: 100%; text-align: left; padding: 7px 10px; border: 0; border-radius: 5px; background: none; font: inherit; font-size: 12.5px; cursor: pointer; color: var(--color-on-surface); }
+.nav-soon-item:hover { background: var(--color-hover); }
+.nav-soon-item strong { display: block; }
+.nav-soon-item span { color: var(--color-on-surface-muted); }
+.section-intro-link { color: var(--color-primary); text-decoration: underline; font-weight: 600; }
+.section-intro-start {
+  margin-top: 20px;
+  padding: 10px 14px;
+  font-size: 13px;
+  color: var(--color-on-surface);
+  background: var(--color-surface-variant);
+  border-radius: 6px;
+}
+.update-note:not([hidden]) + .github-account { margin-left: 8px; }

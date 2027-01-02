@@ -6,9 +6,15 @@
 //
 // The seven sections, in order, are the project's phases. Issue Tracking runs
 // across them. Design and Workbench are extra tabs outside the seven.
+// `start` (Build only) is the first-run hint: open a project, run claude.
 // `notBuilt` names the section's own view that isn't built yet. Until it is,
 // the section shows this text when nothing is open, not a mock-up.
 (function (root) {
+  // How the phases whose own view isn't built yet appear in the top bar:
+  // 'dimmed' keeps them in place, dimmed, with an "Early" note;
+  // 'coming-soon' gathers them under one "Coming soon" entry.
+  const EARLY_SECTIONS = 'dimmed';
+
   const SECTION_INFO = {
     ideas: {
       step: 1, label: 'Ideas', kind: 'phase',
@@ -16,7 +22,7 @@
       notBuilt: 'the ideas inbox and a research agent',
     },
     plan: {
-      step: 2, label: 'Plan & Track', kind: 'phase',
+      step: 2, label: 'Plan & Track', kind: 'phase', today: 'this folder, a terminal and a status board',
       purpose: 'Write an idea up as a feature that can be tested, and coordinate work across repos.',
       notBuilt: 'the feature editor',
     },
@@ -24,6 +30,9 @@
       step: 3, label: 'Build', kind: 'phase',
       purpose: 'Run the agents building the project, and get them unstuck.',
       notBuilt: 'an overview of every running agent',
+      start: 'New here? Choose Projects ▸ Add project folder to open your repo, then + ▸ New Terminal and run claude. ' +
+        'No Claude Code yet?',
+      startLink: { text: 'Install Claude Code', url: 'https://code.claude.com/docs/en/setup' },
     },
     test: {
       step: 4, label: 'Test', kind: 'phase',
@@ -75,6 +84,20 @@
     return `${where}${info.label}: ${info.purpose}`;
   }
 
+  // Early: a phase that works as a folder and terminal while its own view
+  // isn't built yet. Build is the finished core, so it never is.
+  function isEarly(id) {
+    const info = SECTION_INFO[id];
+    return !!info && info.kind === 'phase' && !!info.notBuilt && id !== 'build';
+  }
+  const EARLY_IDS = () => PHASES.filter(isEarly);
+
+  // The top bar for a style: the early sections shown dimmed in place, or
+  // hidden behind one "Coming soon" entry. → { dimmed: [ids], soon: [ids] }
+  function earlyLayout(style = EARLY_SECTIONS) {
+    return style === 'coming-soon' ? { dimmed: [], soon: EARLY_IDS() } : { dimmed: EARLY_IDS(), soon: [] };
+  }
+
   // The text a section shows when nothing is open in it.
   // terminal: the section has a terminal panel below its tabs.
   function sectionIntro(id, { terminal = false } = {}) {
@@ -86,11 +109,14 @@
       heading: info.step ? `${info.step}. ${info.label}` : info.label,
       purpose: info.purpose,
       now: now.join(' '),
-      notBuilt: info.notBuilt ? `Not built yet: ${info.notBuilt}.` : null,
+      early: isEarly(id) ? `Works today as ${info.today || 'this folder plus a terminal'}. Coming next: ${info.notBuilt}.` : null,
+      notBuilt: info.notBuilt && !isEarly(id) ? `Coming next: ${info.notBuilt}.` : null,
+      start: info.start || null,
+      startLink: info.startLink || null,
     };
   }
 
-  const api = { SECTION_INFO, PHASES, sectionTitle, sectionIntro };
+  const api = { SECTION_INFO, PHASES, EARLY_SECTIONS, sectionTitle, sectionIntro, isEarly, earlyLayout };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.TacSections = api;
 })(typeof window !== 'undefined' ? window : globalThis);

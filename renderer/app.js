@@ -86,7 +86,7 @@ const state = {
   prefs: {
     starredFolders: [], lastOpenFolder: null, sectionFolders: {}, workbenchUrl: null, splitRatio: 0.4,
     projects: [], activeProject: null, portfolioDir: null, workspaceRoot: null,
-    sectionHome: {}, issueBoards: {}, issuesApp: {},
+    showHidden: false, sectionHome: {}, issueBoards: {}, issuesApp: {},
   },
   projectApps: null,
   gitBranches: {}, // path → branch name
@@ -245,9 +245,22 @@ async function toggleStar(path) {
 }
 
 // ── Navigation ────────────────────────────────────────────────────────────────
+// Names starting with a dot (.git, .cache…) are hidden unless View ▸ Show
+// Hidden Files is on
+function visibleEntries(entries) {
+  return state.prefs.showHidden ? entries : entries.filter(e => !e.name.startsWith('.'));
+}
+
+function setShowHidden(on) {
+  state.prefs.showHidden = on;
+  savePrefs();
+  if (state.currentDir) navigateTo(state.currentDir);
+  for (const sec of Object.values(SECTIONS)) if (sec.s.currentDir) sec.navigateTo(sec.s.currentDir);
+}
+
 async function navigateTo(dir) {
   console.log(`[app] navigateTo "${dir}"`);
-  state.entries = await window.api.listDir(dir);
+  state.entries = visibleEntries(await window.api.listDir(dir));
   console.log(`[app] listDir → ${state.entries.length} entries`);
   state.currentDir = dir;
   state.gitBranches = {};
@@ -283,7 +296,7 @@ function renderSidebarHeader() {
   const dir = state.currentDir;
   const canGoUp = dir && state.rootDir && dir !== state.rootDir;
   const starred = dir && isStarred(dir);
-  const name = dir ? window.api.basename(dir) : 'Files';
+  const name = dir ? TacPaths.basename(dir) : 'Files';
 
   const header = document.getElementById('sidebar-header');
   header.innerHTML = '';
@@ -372,7 +385,7 @@ function renderStarredSection() {
     row.className = `starred-row${state.currentDir === path ? ' active' : ''}`;
 
     row.innerHTML = `<span style="color:var(--color-star);flex-shrink:0">${IC.starOn}</span>
-      <span class="starred-row-name" title="${esc(path)}">${esc(window.api.basename(path))}</span>`;
+      <span class="starred-row-name" title="${esc(path)}">${esc(TacPaths.basename(path))}</span>`;
 
     const removeBtn = document.createElement('button');
     removeBtn.className = 'icon-btn';
@@ -403,7 +416,7 @@ function renderFileList() {
 
 function buildFileRow(entry) {
   const { path, name, isDir } = entry;
-  const ext = window.api.extname(path);
+  const ext = TacPaths.extname(path);
   const starred = isDir && isStarred(path);
   const selected = !isDir && path === state.activeTabId;
 
@@ -560,7 +573,8 @@ function setActiveTab(id) {
       const tab = state.tabs.find(t => t.id === id);
       if (tab?.ptyId != null) {
         const ti = terminals.get(tab.ptyId);
-        if (ti) requestAnimationFrame(() => ti.fitAddon.fit());
+        // Focused, so typing goes straight into a terminal the user just opened or chose
+        if (ti) requestAnimationFrame(() => { ti.fitAddon.fit(); ti.term.focus(); });
       }
     }
   });
@@ -651,7 +665,7 @@ function renderTabBar() {
       iconSpan.innerHTML = IC.browser;
       iconSpan.style.color = 'var(--color-primary)';
     } else {
-      const ext = window.api.extname(tab.path || '');
+      const ext = TacPaths.extname(tab.path || '');
       if (ext === '.md') { iconSpan.innerHTML = IC.fileMd; iconSpan.style.color = 'var(--color-md)'; }
       else if (ext === '.json') { iconSpan.innerHTML = IC.fileJson; iconSpan.style.color = 'var(--color-json)'; }
       else { iconSpan.innerHTML = IC.fileText; iconSpan.style.color = 'var(--color-text-file)'; }
@@ -681,7 +695,7 @@ function renderTabBar() {
       const picked = await window.api.openFile(defaultPath);
       console.log(`[app] New File: picked="${picked ?? 'cancelled'}"`);
       if (!picked) return;
-      openFileTab({ path: picked, name: window.api.basename(picked) });
+      openFileTab({ path: picked, name: TacPaths.basename(picked) });
     },
     onNewBrowser: () => {
       console.log('[app] New Browser: creating browser tab');
@@ -821,7 +835,11 @@ function buildMarkdownPane(pane, toolbar, body, tab) {
 
     body.className = 'markdown-body';
     body.style.overflowY = 'auto';
-    body.innerHTML = window.api.renderMarkdown(tab.content || '');
+    window.api.renderMarkdown(tab.content || '').then(html => {
+      const frag = TacSafeHtml.fragment(html);
+      resolveMarkdownImages(frag, TacPaths.dirname(tab.path));
+      body.replaceChildren(frag);
+    });
 
     body.addEventListener('click', e => {
       const a = e.target.closest('a[href]');
@@ -829,8 +847,8 @@ function buildMarkdownPane(pane, toolbar, body, tab) {
       const href = a.getAttribute('href');
       if (!href || href.startsWith('http://') || href.startsWith('https://') || href.startsWith('#')) return;
       e.preventDefault();
-      const resolved = window.api.join(window.api.dirname(tab.path), href);
-      const name = window.api.basename(resolved);
+      const resolved = TacPaths.join(TacPaths.dirname(tab.path), href);
+      const name = TacPaths.basename(resolved);
       openFileTab({ path: resolved, name });
     });
   }
@@ -927,7 +945,7 @@ function buildTextPane(pane, toolbar, body, tab) {
   body.className = 'code-pane';
   body.innerHTML = '';
 
-  const ext = window.api.extname(tab.path || '');
+  const ext = TacPaths.extname(tab.path || '');
   const mode = CM_MODE_MAP[ext] ?? null;
 
   const cm = CodeMirror(body, {
@@ -973,6 +991,29 @@ function buildTextPane(pane, toolbar, body, tab) {
   });
 }
 
+// Relative images in rendered Markdown (![x](img/a.png)) load from the file's
+// own folder, as on GitHub, not from the app's page
+function resolveMarkdownImages(root, dir) {
+  for (const img of root.querySelectorAll('img[src]')) {
+    const src = img.getAttribute('src');
+    if (/^[a-z][a-z0-9+.-]*:/i.test(src) || src.startsWith('/') || src.startsWith('#')) continue;
+    let rel;
+    try { rel = decodeURIComponent(src.split(/[?#]/)[0]); } catch { continue; }
+    img.setAttribute('src', TacPaths.fileUrl(TacPaths.join(dir, rel)));
+  }
+}
+
+// HTML previews waiting to hear that web content was blocked: path → [{ bar, show }]
+const remoteBlockedListeners = new Map();
+function onRemoteBlocked(filePath, bar, show) {
+  const list = (remoteBlockedListeners.get(filePath) || []).filter(l => l.bar.isConnected);
+  list.push({ bar, show });
+  remoteBlockedListeners.set(filePath, list);
+}
+window.api.onPreviewRemoteBlocked(filePath => {
+  for (const l of remoteBlockedListeners.get(filePath) || []) if (l.bar.isConnected) l.show();
+});
+
 // ── HTML preview pane ─────────────────────────────────────────────────────────
 function buildHtmlPane(pane, toolbar, body, tab) {
   body.style.flex = '1';
@@ -998,12 +1039,35 @@ function buildHtmlPane(pane, toolbar, body, tab) {
     return;
   }
 
-  // Preview mode — sandboxed iframe loading the file directly
+  // Preview mode — a sandboxed iframe (no scripts) loading the file directly.
+  // Main lets a frame load in this window only for a file allowed here. Web
+  // content the file asks for (images, fonts, styles) is blocked until the user
+  // presses Load remote content, for this preview only.
   const iframe = document.createElement('iframe');
   iframe.className = 'html-preview';
-  iframe.src = `file://${tab.path}`;
   iframe.sandbox = 'allow-same-origin allow-forms allow-popups';
-  body.appendChild(iframe);
+  const bar = document.createElement('div');
+  bar.className = 'remote-bar';
+  bar.hidden = true;
+  const note = document.createElement('span');
+  note.textContent = 'This page asks for images, fonts or styles from the web, which are blocked. Loading them lets the file\'s author see it was opened.';
+  const load = document.createElement('button');
+  load.className = 'toolbar-btn remote-load';
+  load.textContent = 'Load remote content';
+  load.onclick = async () => {
+    await window.api.previewRemote(tab.path, true);
+    bar.hidden = true;
+    iframe.src = TacPaths.fileUrl(tab.path);   // load it again, with web content
+  };
+  bar.append(note, load);
+  body.appendChild(bar);
+  onRemoteBlocked(tab.path, bar, () => { bar.hidden = false; });
+  window.api.previewRemote(tab.path, false)
+    .then(() => window.api.allowHtmlPreview(tab.path))
+    .then(() => {
+      iframe.src = TacPaths.fileUrl(tab.path);
+      body.appendChild(iframe);
+    });
 
   const sourceBtn = document.createElement('button');
   sourceBtn.className = 'toolbar-btn';
@@ -1019,7 +1083,7 @@ function buildImagePane(pane, toolbar, body, tab) {
   body.className = 'image-pane';
 
   const img = document.createElement('img');
-  img.src = `file://${tab.path}`;
+  img.src = TacPaths.fileUrl(tab.path);
   img.alt = tab.title;
   img.className = 'image-preview';
   img.onerror = () => {
@@ -1092,7 +1156,7 @@ function attachTerminal(container, ptyId) {
 // Shown in the Build section, rendered (markdown opens in preview).
 function openFileFromFinder(filePath) {
   document.querySelector('.nav-tab[data-section="build"]').click();
-  openFileTab({ path: filePath, name: window.api.basename(filePath) });
+  openFileTab({ path: filePath, name: TacPaths.basename(filePath) });
 }
 
 // ── Open file tab ─────────────────────────────────────────────────────────────
@@ -1101,7 +1165,7 @@ async function openFileTab(entry, { activate = true } = {}) {
   const existing = state.tabs.find(t => t.id === entry.path);
   if (existing) { if (activate) setActiveTab(existing.id); return; }
 
-  const ext = window.api.extname(entry.path);
+  const ext = TacPaths.extname(entry.path);
   const fileType = fileTypeFor(ext);
 
   const tab = {
@@ -1169,7 +1233,7 @@ async function openTerminalTab(dir, { input, activate = true } = {}) {
   const tab = {
     id: `terminal_${cwd}_${uid()}`,
     type: 'terminal',
-    title: window.api.basename(cwd),
+    title: TacPaths.basename(cwd),
     ptyId,
     cwd,
   };
@@ -1228,6 +1292,8 @@ async function createSplitTab(idPrefix, dir, { url = '', input } = {}) {
     viewId,
     url,
     cwd: spawned.cwd,
+    // A split opened to run a given command (a board link, a resumed Claude) needs no help line
+    startHint: !input,
   };
 }
 
@@ -1325,6 +1391,7 @@ function buildSplitPane(pane, tab, { onTitleChange, reposition }) {
 
   attachTerminal(chat.querySelector('.terminal-container'), tab.ptyId);
   buildBrowserPane(pane.querySelector('.split-preview'), tab, onTitleChange);
+  if (tab.startHint) addStartClaudeHint(chat, tab);
 
   divider.addEventListener('mousedown', e => {
     e.preventDefault();
@@ -1354,6 +1421,49 @@ function buildSplitPane(pane, tab, { onTitleChange, reposition }) {
     document.addEventListener('mousemove', onMove);
     document.addEventListener('mouseup', onUp);
   });
+}
+
+// What to do in a new Chat + Preview: one line of help with a Start button,
+// above the terminal, until Claude Code runs in it (checked every few seconds)
+const START_HINT_POLL_MS = 3000;
+function addStartClaudeHint(chat, tab) {
+  const bar = document.createElement('div');
+  bar.className = 'split-hint';
+  const text = document.createElement('span');
+  text.className = 'split-hint-text';
+  text.textContent = 'Chat with Claude Code here. Pages it opens show on the right.';
+  const start = document.createElement('button');
+  start.className = 'split-hint-start';
+  start.textContent = 'Start Claude here';
+  const install = document.createElement('a');
+  install.className = 'split-hint-link';
+  install.href = 'https://code.claude.com/docs/en/setup';   // opens in the system browser
+  install.textContent = 'Install Claude Code';
+  bar.append(text, start, install);
+  chat.prepend(bar);
+
+  let timer = null;
+  const done = () => {
+    clearInterval(timer);
+    if (!bar.isConnected) return;
+    bar.remove();
+    tab.startHint = false;
+    const ti = terminals.get(tab.ptyId);
+    if (ti) requestAnimationFrame(() => ti.fitAddon.fit());
+  };
+  start.addEventListener('click', () => {
+    // Started with an ID the app makes, so a relaunch resumes this conversation
+    tab.claudeSession = crypto.randomUUID();
+    window.api.ptyWrite(tab.ptyId, `claude --session-id ${tab.claudeSession}\r`);
+    scheduleSessionSave();
+    done();
+    terminals.get(tab.ptyId)?.term.focus();
+  });
+  timer = setInterval(async () => {
+    if (!bar.isConnected) { clearInterval(timer); return; }
+    const info = await window.api.ptyInfo([tab.ptyId]).catch(() => ({}));
+    if (info[tab.ptyId]?.claude) done();
+  }, START_HINT_POLL_MS);
 }
 
 // ── Position a browser view over its placeholder ───────────────────────────
@@ -1390,8 +1500,8 @@ function startInlineRename({ path: entryPath, isDir, section }) {
   const sec = SECTIONS[section];
   const container = sec ? sec.el('file-list') : document.getElementById('file-list');
   if (!container) return;
-  const basename = window.api.basename(entryPath);
-  const dir = window.api.dirname(entryPath);
+  const basename = TacPaths.basename(entryPath);
+  const dir = TacPaths.dirname(entryPath);
 
   let targetRow = null;
   for (const row of container.querySelectorAll('.file-row')) {
@@ -1421,7 +1531,7 @@ function startInlineRename({ path: entryPath, isDir, section }) {
     if (done) return; done = true;
     const newName = input.value.trim();
     if (!newName || newName === basename) { rollback(); return; }
-    const newPath = window.api.join(dir, newName);
+    const newPath = TacPaths.join(dir, newName);
     try {
       await window.api.renameEntry(entryPath, newPath);
       if (sec) sec.navigateTo(sec.s.currentDir);
@@ -1480,7 +1590,7 @@ async function startInlineCreate({ parentDir, createDir, section }) {
     if (done) return; done = true;
     const name = input.value.trim();
     if (!name) { row.remove(); return; }
-    const newPath = window.api.join(parentDir, name);
+    const newPath = TacPaths.join(parentDir, name);
     try {
       if (createDir) await window.api.mkdir(newPath);
       else           await window.api.touch(newPath);
@@ -1553,7 +1663,7 @@ class FileBrowserSection {
 
   // ── Navigation ────────────────────────────────────────────────────────────
   async navigateTo(dir) {
-    this.s.entries = await window.api.listDir(dir);
+    this.s.entries = visibleEntries(await window.api.listDir(dir));
     this.s.currentDir = dir;
     this.s.gitBranches = {};
     this.s.gitScanGen++;
@@ -1585,7 +1695,7 @@ class FileBrowserSection {
     const dir = this.s.currentDir;
     const canGoUp = dir && this.s.rootDir && dir !== this.s.rootDir;
     const starred = dir && this.getStarredFolder() === dir;
-    const name = dir ? window.api.basename(dir) : this.label;
+    const name = dir ? TacPaths.basename(dir) : this.label;
 
     const header = this.el('sidebar-header');
     if (!header) return;
@@ -1672,7 +1782,7 @@ class FileBrowserSection {
     const row = document.createElement('div');
     row.className = `starred-row${this.s.currentDir === folder ? ' active' : ''}`;
     row.innerHTML = `<span style="color:var(--color-star);flex-shrink:0">${IC.starOn}</span>
-      <span class="starred-row-name" title="${esc(folder)}">${esc(window.api.basename(folder))}</span>`;
+      <span class="starred-row-name" title="${esc(folder)}">${esc(TacPaths.basename(folder))}</span>`;
 
     const removeBtn = document.createElement('button');
     removeBtn.className = 'icon-btn';
@@ -1702,7 +1812,7 @@ class FileBrowserSection {
 
   buildFileRow(entry) {
     const { path, name, isDir } = entry;
-    const ext = window.api.extname(path);
+    const ext = TacPaths.extname(path);
     const isStarredFolder = isDir && this.getStarredFolder() === path;
     const selected = !isDir && `${this.prefix}${path}` === this.s.activeTabId;
 
@@ -1845,7 +1955,7 @@ class FileBrowserSection {
     for (const tab of this.s.tabs) {
       if (tab.id === id && tab.ptyId != null) {
         const ti = terminals.get(tab.ptyId);
-        if (ti) requestAnimationFrame(() => ti.fitAddon.fit());
+        if (ti) requestAnimationFrame(() => { ti.fitAddon.fit(); if (!auto) ti.term.focus(); });
       }
       if (!tab.viewId) continue;
       if (tab.id === id) requestAnimationFrame(() => this._positionBrowserView(tab));
@@ -1932,7 +2042,7 @@ class FileBrowserSection {
         iconSpan.innerHTML = IC.browser;
         iconSpan.style.color = 'var(--color-primary)';
       } else {
-        const ext = window.api.extname(tab.path || '');
+        const ext = TacPaths.extname(tab.path || '');
         if (ext === '.md')         { iconSpan.innerHTML = IC.fileMd;   iconSpan.style.color = 'var(--color-md)'; }
         else if (ext === '.json')  { iconSpan.innerHTML = IC.fileJson; iconSpan.style.color = 'var(--color-json)'; }
         else if (IMAGE_EXTS.has(ext)) { iconSpan.innerHTML = IC.fileImg; iconSpan.style.color = 'var(--color-image)'; }
@@ -1963,7 +2073,7 @@ class FileBrowserSection {
       onNewFile: async () => {
         const picked = await window.api.openFile(this.s.currentDir || window.api.homedir());
         if (!picked) return;
-        this.openFileTab({ path: picked, name: window.api.basename(picked) });
+        this.openFileTab({ path: picked, name: TacPaths.basename(picked) });
       },
       onNewBrowser: () => this.openBrowserTab(''),
       onNewSplit: () => this.openSplitTab(),
@@ -2031,7 +2141,7 @@ class FileBrowserSection {
     const existing = this.s.tabs.find(t => t.id === tabId);
     if (existing) { if (activate) this.setActiveTab(tabId); return; }
 
-    const ext = window.api.extname(entry.path);
+    const ext = TacPaths.extname(entry.path);
     const fileType = fileTypeFor(ext);
 
     const tab = {
@@ -2232,7 +2342,7 @@ class FileBrowserSection {
     if (saved && saved.tabs.length) {
       const active = await restoreEntries(this.id, saved, {
         file: async p => {
-          await this.openFileTab({ path: p, name: window.api.basename(p) }, { activate: false });
+          await this.openFileTab({ path: p, name: TacPaths.basename(p) }, { activate: false });
           return this.s.tabs.find(t => t.id === `${this.prefix}${p}`);
         },
         browser: url => this.openBrowserTab(url, { activate: false }),
@@ -2532,6 +2642,7 @@ async function onHomeEvent({ section, type, message, cwd, command }) {
 }
 
 function initSectionHome() {
+  window.api.onShowHidden(setShowHidden);
   window.api.onHomeConfigure(({ section }) => openHomeDialog(section));
   window.api.onHomeClear(({ section }) => setSectionHome(section, null));
   window.api.onHomeEvent(ev => onHomeEvent(ev).catch(err => console.error('[app] board action failed:', err)));
@@ -2541,7 +2652,7 @@ function initSectionHome() {
 // Build's tabs are restored during init; each section's on its first visit
 // (sections initialise lazily). Until a section is restored its saved tabs are
 // carried over unchanged, so visiting only Build doesn't lose them.
-const sessionState = { saved: null, claudeKeys: new Set(), restoring: true, timer: null, lastJson: null };
+const sessionState = { saved: null, claudeResume: new Map(), restoring: true, timer: null, lastJson: null };
 
 function activeSectionId() {
   return document.querySelector('.nav-tab.active')?.dataset.section || 'build';
@@ -2555,7 +2666,11 @@ function snapshotSession() {
       ? TacSession.serializeTabs(sec.s.tabs, sec.s.activeTabId)
       : saved.sections[id];
   }
-  return { version: TacSession.VERSION, activeSection: activeSectionId(), sections };
+  const chat = issues.chat && issues.chat.ptyId != null
+    ? { slug: issues.chat.slug, app: issues.chat.app, claudeSession: issues.chat.claudeSession }
+    // Not yet reopened after a relaunch: keep what was saved
+    : (issues.resumePending ? saved.issuesChat : null);
+  return { version: TacSession.VERSION, activeSection: activeSectionId(), sections, issuesChat: chat || null };
 }
 
 async function saveSessionNow() {
@@ -2588,8 +2703,8 @@ async function restoreEntries(sectionId, saved, openers) {
   for (const [i, e] of saved.tabs.entries()) {
     let tab = null;
     try {
-      const resume = state.prefs.restoreClaude !== false && sessionState.claudeKeys.has(`${sectionId}:${i}`);
-      const input = resume ? 'claude --continue\r' : undefined;
+      const command = state.prefs.restoreClaude !== false ? sessionState.claudeResume.get(`${sectionId}:${i}`) : undefined;
+      const input = command ? `${command}\r` : undefined;
       if (e.type === 'file') {
         if ((await window.api.pathExists(e.path)).exists) tab = await openers.file(e.path);
       } else if (e.type === 'terminal' && openers.terminal) {
@@ -2599,6 +2714,8 @@ async function restoreEntries(sectionId, saved, openers) {
       } else if (e.type === 'split') {
         if ((await window.api.pathExists(e.cwd)).isDir) tab = await openers.split(e.cwd, e.url, input);
       }
+      // A resumed conversation keeps its ID until the terminal says otherwise
+      if (tab && input && e.claudeSession && input.includes(e.claudeSession)) tab.claudeSession = e.claudeSession;
     } catch (err) {
       console.warn(`[app] restore ${sectionId}:${i} failed:`, err);
     }
@@ -2610,12 +2727,14 @@ async function restoreEntries(sectionId, saved, openers) {
 async function restoreSession() {
   const saved = TacSession.normalizeSession(state.prefs.session);
   sessionState.saved = saved;
-  sessionState.claudeKeys = TacSession.claudeContinueKeys(saved);
+  sessionState.claudeResume = TacSession.claudeResumeCommands(saved);
+  // The Issues chat comes back on the first visit to Issues with its project active
+  issues.resumePending = state.prefs.restoreClaude !== false ? saved.issuesChat : null;
   const build = saved.sections.build;
   if (build.tabs.length) {
     const active = await restoreEntries('build', build, {
       file: async p => {
-        await openFileTab({ path: p, name: window.api.basename(p) }, { activate: false });
+        await openFileTab({ path: p, name: TacPaths.basename(p) }, { activate: false });
         return state.tabs.find(t => t.id === p);
       },
       terminal: (cwd, input) => openTerminalTab(cwd, { input, activate: false }),
@@ -2680,6 +2799,23 @@ async function openFromTerminal({ url, ptyId }) {
 }
 
 // ── Init ──────────────────────────────────────────────────────────────────────
+// "0.1.2 is out · Download" in the top bar, when main has found a newer release
+function initUpdateNote() {
+  const note = document.getElementById('update-note');
+  const link = document.getElementById('update-note-link');
+  const show = offer => {
+    note.hidden = !offer;
+    link.textContent = offer ? `${offer.version} is out · Download` : '';
+  };
+  link.addEventListener('click', () => window.api.updateOpen());
+  document.getElementById('update-note-close').addEventListener('click', () => {
+    window.api.updateDismiss();
+    show(null);
+  });
+  window.api.onUpdateAvailable(show);
+  window.api.updateGet().then(show);
+}
+
 async function init() {
   console.log('[app] init() start');
 
@@ -2687,7 +2823,7 @@ async function init() {
 
   console.log('[app] loading prefs');
   state.prefs = await window.api.loadPrefs();
-  console.log('[app] prefs loaded:', JSON.stringify(state.prefs));
+  console.log(`[app] prefs loaded: ${state.prefs.projects.length} projects, ${state.prefs.starredFolders.length} starred folders`);
 
   const startDir = state.prefs.lastOpenFolder || window.api.homedir();
   state.rootDir = startDir;
@@ -2783,6 +2919,8 @@ async function init() {
   await restoreSession();
   window.api.onOpenFile(({ filePath }) => openFileFromFinder(filePath));
   for (const filePath of await window.api.appReady()) openFileFromFinder(filePath);
+  initUpdateNote();
+  window.TacGithub?.init();
   console.log('[app] init() complete');
 }
 
@@ -2917,7 +3055,7 @@ function initWorkbench() {
 }
 
 // ── Projects ──────────────────────────────────────────────────────────────
-// Projects are imported from a portfolio (Projects → Import from Portfolio…)
+// Projects are imported from a portfolio (Projects → Import Projects from Markdown Files…)
 // and kept in preferences. Choosing one points Build and every section at the
 // project's folder, and lists its repos at the top of the Build sidebar.
 const projectMenu = { open: false };
@@ -2939,7 +3077,7 @@ function projectChips(p) {
 // from the title: a folder added as a project takes its title from RELEASE.md
 // or PRODUCT.md, which may not match the folder it was added from
 function projectAltName(p) {
-  const name = p.root ? window.api.basename(p.root) : p.slug;
+  const name = p.root ? TacPaths.basename(p.root) : p.slug;
   return name && name.toLowerCase() !== String(p.title || '').toLowerCase() ? name : '';
 }
 
@@ -3011,9 +3149,11 @@ function openProjectMenu() {
     sep.className = 'project-menu-sep';
     menu.appendChild(sep);
   }
-  const actions = [['Import from Portfolio…', () => runProjectImport({ pick: true })]];
+  // Adding one folder comes first: it's what a new user needs. Importing a
+  // folder of project files (one <slug>.md per project) is for many projects.
+  const actions = [['Add project folder…', () => runAddProjectFolder()]];
+  actions.push(['Import projects from Markdown files…', () => runProjectImport({ pick: true })]);
   if (state.prefs.portfolioDir) actions.push(['Re-import projects', () => runProjectImport({})]);
-  actions.push(['Add project folder…', () => runAddProjectFolder()]);
   if (activeProject() && state.currentDir) actions.push(['Use current folder as project folder', pinProjectRoot]);
   if (activeProject()?.root && state.projectApps) {
     actions.push(state.projectApps.source === 'file' || state.projectApps.errors.length
@@ -3129,7 +3269,7 @@ async function openAppsFile() {
   const file = state.projectApps?.file;
   if (!file) return;
   document.querySelector('.nav-tab[data-section="build"]').click();
-  await openFileTab({ path: file, name: window.api.basename(file) });
+  await openFileTab({ path: file, name: TacPaths.basename(file) });
 }
 
 // Write a starting teamaicoder.json (one app per repo) and open it to edit
@@ -3164,7 +3304,7 @@ function renderProjectRepos(container) {
   label.className = 'starred-label';
   label.textContent = `Project · ${p.title}`;
   container.appendChild(label);
-  container.appendChild(projectRow({ name: window.api.basename(p.root), path: p.root, title: p.root, isRoot: true }));
+  container.appendChild(projectRow({ name: TacPaths.basename(p.root), path: p.root, title: p.root, isRoot: true }));
 
   const info = state.projectApps;
   for (const msg of info?.errors || []) {
@@ -3193,7 +3333,7 @@ function renderProjectRepos(container) {
     head.textContent = a.name;
     container.appendChild(head);
     for (const ap of a.paths) {
-      container.appendChild(projectRow({ name: ap.spec === '.' ? window.api.basename(ap.path) : ap.spec, app: a.name, path: ap.path,
+      container.appendChild(projectRow({ name: ap.spec === '.' ? TacPaths.basename(ap.path) : ap.spec, app: a.name, path: ap.path,
         nested: true, missing: !ap.exists, title: ap.exists ? ap.path : `Folder not found: ${ap.spec}` }));
     }
   }
@@ -3208,7 +3348,7 @@ function renderProjectRepos(container) {
 // prefs.issueBoards[<slug>][<app>], and the app last shown in
 // prefs.issuesApp[<slug>]. The board is a preview view, so it uses the GitHub
 // sign-in shared by every browser tab; nothing here holds a GitHub token.
-const issues = { viewId: null, creating: null, loadedUrl: null, dialogOpen: false };
+const issues = { viewId: null, creating: null, loadedUrl: null, dialogOpen: false, chat: null };
 
 function isIssuesActive() {
   return document.getElementById('section-issues').classList.contains('active');
@@ -3285,12 +3425,26 @@ async function renderIssues() {
   document.getElementById('issues-external').disabled = !url;
   document.getElementById('issues-set').hidden = !app;
   document.getElementById('issues-set').textContent = url ? 'Change board…' : 'Set board…';
+  // A chat belongs to one project: choosing another project ends it
+  if (issues.chat && issues.chat.slug !== p?.slug) { closeIssuesChat(); return; }
+  const pending = issues.resumePending;
+  if (pending && !issues.chat && isIssuesActive() && p && p.slug === pending.slug && app === pending.app) {
+    issues.resumePending = null;
+    openIssuesChat(app, { resume: pending.claudeSession });
+  }
+  const chatBtn = document.getElementById('issues-chat-btn');
+  chatBtn.hidden = !app;
+  chatBtn.classList.toggle('on', !!issues.chat);
   if (!url) {
     document.getElementById('issues-back').disabled = true;
     document.getElementById('issues-forward').disabled = true;
   }
 
-  if (!p) {
+  if (!p && !(state.prefs.projects || []).length) {
+    showIssuesEmpty('Add a project first',
+      'Issue Tracking shows the GitHub Project board for each app in a project. Add your repo\'s folder as a project to start.',
+      { label: 'Add project folder…', onClick: () => runAddProjectFolder() });
+  } else if (!p) {
     showIssuesEmpty('Choose a project',
       'Issue Tracking shows the GitHub Project board for each app in the active project. Choose a project from the switcher in the top bar.');
   } else if (!app) {
@@ -3392,10 +3546,77 @@ function openBoardDialog(app = currentIssuesApp()) {
   });
 }
 
+// ── Chat agent in Issues ──────────────────────────────────────────────────
+// Chat opens the user's own Claude Code beside the board, in the app's folder,
+// started by main with a brief and fixed rules (main/chat-agent.js). One chat
+// at a time; the board takes the rest of the width.
+async function openIssuesChat(app = currentIssuesApp(), { resume = null } = {}) {
+  const p = activeProject();
+  if (!p || !app || issues.chat) return;
+  // Its own conversation ID, saved with the session so a relaunch resumes it
+  const claudeSession = resume || crypto.randomUUID();
+  issues.chat = { slug: p.slug, app, ptyId: null, claudeSession };
+  const pane = document.getElementById('issues-chat');
+  const note = document.getElementById('issues-chat-note');
+  const termEl = document.getElementById('issues-chat-term');
+  document.getElementById('issues-chat-title').textContent = `Chat · ${app}`;
+  pane.hidden = false;
+  note.hidden = true;
+  termEl.replaceChildren();
+  const res = await window.api.issuesChatCommand(p.slug, app, claudeSession, !!resume);
+  if (!res.ok) {
+    note.textContent = res.error;
+    note.hidden = false;
+    issues.chat = { slug: p.slug, app, ptyId: null, claudeSession };
+    renderIssues();
+    return;
+  }
+  const spawned = await spawnPty(res.cwd);
+  if (!spawned) { note.textContent = "Couldn't start a terminal."; note.hidden = false; return; }
+  issues.chat = { slug: p.slug, app, ptyId: spawned.ptyId, claudeSession };
+  scheduleSessionSave();
+  attachTerminal(termEl, spawned.ptyId);
+  window.api.ptyWrite(spawned.ptyId, `${res.command}\r`);
+  requestAnimationFrame(() => terminals.get(spawned.ptyId)?.term.focus());
+  renderIssues();
+}
+
+function closeIssuesChat() {
+  const chat = issues.chat;
+  issues.chat = null;
+  if (chat && chat.ptyId != null) {
+    window.api.ptyKill(chat.ptyId);
+    const ti = terminals.get(chat.ptyId);
+    if (ti) { try { ti.term.dispose(); } catch { } }
+    terminals.delete(chat.ptyId);
+  }
+  document.getElementById('issues-chat').hidden = true;
+  document.getElementById('issues-chat-term').replaceChildren();
+  scheduleSessionSave();
+  renderIssues();
+}
+
 function initIssues() {
+  document.getElementById('issues-chat-btn').addEventListener('click', () => (issues.chat ? closeIssuesChat() : openIssuesChat()));
+  document.getElementById('issues-chat-close').addEventListener('click', closeIssuesChat);
+  // The board's native view follows the host as the chat opens and closes
+  new ResizeObserver(() => positionIssues()).observe(document.getElementById('issues-host'));
   document.getElementById('issues-app').addEventListener('change', async e => {
     const p = activeProject();
     if (!p) return;
+    // A chat is about one app: switching app asks before restarting it there
+    const chosen = e.target.value;
+    if (issues.chat && issues.chat.app !== chosen) {
+      if (!window.confirm(`Restart the chat for ${chosen}? The chat for ${issues.chat.app} will end.`)) {
+        e.target.value = currentIssuesApp();
+        return;
+      }
+      state.prefs.issuesApp = { ...(state.prefs.issuesApp || {}), [p.slug]: chosen };
+      await savePrefs();
+      closeIssuesChat();
+      openIssuesChat(chosen);
+      return;
+    }
     state.prefs.issuesApp = { ...(state.prefs.issuesApp || {}), [p.slug]: e.target.value };
     await savePrefs();
     renderIssues();
@@ -3433,17 +3654,83 @@ function renderSectionIntro(el, sectionId, opts) {
     node.className = cls;
     node.textContent = text;
     el.appendChild(node);
+    return node;
   };
   add('h2', 'section-intro-heading', intro.heading);
   add('p', 'section-intro-purpose', intro.purpose);
   add('p', 'section-intro-now', intro.now);
+  if (intro.early) {
+    const p = add('p', 'section-intro-early', '');
+    const badge = document.createElement('span');
+    badge.className = 'early-badge';
+    badge.textContent = 'Early';
+    p.append(badge, ` ${intro.early}`);
+  }
   if (intro.notBuilt) add('p', 'section-intro-not-built', intro.notBuilt);
+  if (intro.start) {
+    add('p', 'section-intro-start', intro.start);
+    if (intro.startLink) {
+      // Opens in the system browser: main turns navigation away from the app
+      // into shell.openExternal for http(s) links.
+      const a = document.createElement('a');
+      a.className = 'section-intro-link';
+      a.href = intro.startLink.url;
+      a.textContent = intro.startLink.text;
+      el.lastChild.append(' ', a, '.');
+    }
+  }
+}
+
+// ── Early sections in the top bar ─────────────────────────────────────────
+// Phases whose own view isn't built yet: dimmed in place, or gathered under
+// one "Coming soon" entry (TacSections.EARLY_SECTIONS picks which)
+function layoutEarlySections() {
+  const { dimmed, soon } = window.TacSections.earlyLayout();
+  const navTab = id => document.querySelector(`.nav-tab[data-section="${id}"]`);
+  for (const id of dimmed) navTab(id)?.classList.add('early');
+  if (!soon.length) return;
+  for (const id of soon) navTab(id).hidden = true;
+  const btn = document.createElement('button');
+  btn.className = 'nav-tab nav-soon';
+  btn.id = 'nav-soon';
+  btn.type = 'button';
+  btn.textContent = 'Coming soon ▾';
+  navTab('build').after(btn);
+  const menu = document.createElement('div');
+  menu.className = 'nav-soon-menu';
+  menu.id = 'nav-soon-menu';
+  menu.hidden = true;
+  for (const id of soon) {
+    const item = document.createElement('button');
+    item.type = 'button';
+    item.className = 'nav-soon-item';
+    item.dataset.section = id;
+    const name = document.createElement('strong');
+    name.textContent = window.TacSections.SECTION_INFO[id].label;
+    const what = document.createElement('span');
+    what.textContent = window.TacSections.SECTION_INFO[id].purpose;
+    item.append(name, what);
+    item.addEventListener('click', () => { close(); navTab(id).click(); });
+    menu.appendChild(item);
+  }
+  document.body.appendChild(menu);
+  const close = () => { if (menu.hidden) return; menu.hidden = true; restoreNativeViews(); };
+  btn.addEventListener('click', () => {
+    if (!menu.hidden) { close(); return; }
+    const r = btn.getBoundingClientRect();
+    menu.style.top = `${Math.round(r.bottom + 4)}px`;
+    menu.style.left = `${Math.round(r.left)}px`;
+    hideNativeViews();
+    menu.hidden = false;
+  });
+  document.addEventListener('mousedown', e => { if (!e.target.closest('#nav-soon-menu') && !e.target.closest('#nav-soon')) close(); });
 }
 
 // ── Top-level navigation ──────────────────────────────────────────────────
 function initTopNav() {
   const tabs = document.querySelectorAll('.nav-tab');
   tabs.forEach(tab => { tab.title = window.TacSections.sectionTitle(tab.dataset.section); });
+  layoutEarlySections();
   renderSectionIntro(document.getElementById('empty-state'), 'build');
   tabs.forEach(tab => {
     tab.addEventListener('click', () => {
@@ -3494,10 +3781,12 @@ document.addEventListener('DOMContentLoaded', () => {
   console.log('[app] DOMContentLoaded — calling init()');
   initTopNav();
   init().catch(err => {
-    document.body.innerHTML = `
-      <div style="padding:24px;font-family:monospace;color:#c00;white-space:pre-wrap">
-        <strong>Startup error</strong>\n\n${err?.stack ?? err}
-      </div>`;
+    const box = document.createElement('div');
+    box.style.cssText = 'padding:24px;font-family:monospace;color:#c00;white-space:pre-wrap';
+    const title = document.createElement('strong');
+    title.textContent = 'Startup error';
+    box.append(title, `\n\n${err?.stack ?? err}`);
+    document.body.replaceChildren(box);
     console.error('[app] init() failed:', err);
   });
 });

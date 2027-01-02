@@ -2,7 +2,7 @@
 
 // Unit tests for renderer/sections.js: the seven sections and their intros.
 
-const { SECTION_INFO, PHASES, sectionTitle, sectionIntro } = require('../renderer/sections');
+const { SECTION_INFO, PHASES, EARLY_SECTIONS, sectionTitle, sectionIntro, isEarly, earlyLayout } = require('../renderer/sections');
 const { SECTION_IDS } = require('../renderer/session');
 
 describe('sections', () => {
@@ -15,16 +15,37 @@ describe('sections', () => {
     for (const id of SECTION_IDS) expect(SECTION_INFO[id]).toBeDefined();
   });
 
-  test('every phase names its own view that is not built yet', () => {
-    for (const id of PHASES) expect(sectionIntro(id).notBuilt).toMatch(/^Not built yet: .+\.$/);
+  test('every phase but Build is early: what works today, and what comes next', () => {
+    for (const id of PHASES.filter(p => p !== 'build')) {
+      expect(isEarly(id)).toBe(true);
+      expect(sectionIntro(id).early).toMatch(/^Works today as .+\. Coming next: .+\.$/);
+      expect(sectionIntro(id).notBuilt).toBeNull();
+    }
+    expect(sectionIntro('plan').early).toMatch(/^Works today as this folder, a terminal and a status board\./);
+    expect(isEarly('build')).toBe(false);
+    expect(sectionIntro('build').notBuilt).toBe('Coming next: an overview of every running agent.');
+  });
+
+  test('the early sections are dimmed by default; "coming-soon" gathers them in one entry', () => {
+    const early = ['ideas', 'plan', 'test', 'deploy', 'operate', 'promote'];
+    expect(EARLY_SECTIONS).toBe('dimmed');
+    expect(earlyLayout()).toEqual({ dimmed: early, soon: [] });
+    expect(earlyLayout('coming-soon')).toEqual({ dimmed: [], soon: early });
   });
 
   test('sections outside the seven have no step and no not-built line', () => {
     for (const id of ['issues', 'design', 'workbench']) {
       expect(SECTION_INFO[id].step).toBeNull();
       expect(sectionIntro(id).notBuilt).toBeNull();
+      expect(sectionIntro(id).early).toBeNull();
     }
     expect(SECTION_INFO.issues.kind).toBe('cross-cutting');
+  });
+
+  test('only Build carries the first-run hint: add a project, install Claude Code', () => {
+    expect(sectionIntro('build').start).toMatch(/Add project folder.*run claude/);
+    expect(sectionIntro('build').startLink).toEqual({ text: 'Install Claude Code', url: 'https://code.claude.com/docs/en/setup' });
+    for (const id of Object.keys(SECTION_INFO).filter(id => id !== 'build')) expect(sectionIntro(id).start).toBeNull();
   });
 
   test('tooltips give the position among the seven', () => {

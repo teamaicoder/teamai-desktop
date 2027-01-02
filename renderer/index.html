@@ -30,7 +30,13 @@
         <button class="nav-tab" data-section="issues" id="nav-issues">Issues</button>
         <button class="nav-tab" data-section="workbench" id="nav-workbench" hidden>Workbench</button>
       </div>
+      <div class="update-note" id="update-note" hidden>
+        <button class="update-note-link" id="update-note-link" type="button"></button>
+        <button class="update-note-close" id="update-note-close" type="button" title="Hide until the next version" aria-label="Dismiss">×</button>
+      </div>
+      <button class="github-account" id="github-account" type="button" hidden>Sign in to GitHub</button>
     </nav>
+    <div class="github-panel" id="github-panel" role="dialog" aria-label="GitHub account" hidden></div>
 
     <div class="divider-h"></div>
 
@@ -94,13 +100,26 @@
           <button class="workbench-btn" id="issues-reload" title="Reload">Reload</button>
           <button class="workbench-btn" id="issues-external" title="Open in system browser">Open in browser</button>
           <button class="workbench-btn" id="issues-set" title="Set this app's board">Change board&#8230;</button>
+          <button class="workbench-btn" id="issues-chat-btn" title="Ask Claude Code about this app's issues">Chat</button>
         </div>
+        <div class="issues-body">
         <div class="workbench-host" id="issues-host">
           <div class="workbench-error issues-empty" id="issues-empty" hidden>
             <h2 id="issues-empty-title"></h2>
             <p id="issues-empty-detail"></p>
             <button class="workbench-btn primary" id="issues-empty-action" hidden></button>
           </div>
+        </div>
+        <!-- The chat agent: the user's own Claude Code beside the board -->
+        <div class="issues-chat" id="issues-chat" hidden>
+          <div class="issues-chat-bar">
+            <span class="issues-chat-title" id="issues-chat-title"></span>
+            <span class="issues-chat-rules">Reads freely · asks before any change · blocks closing, deleting and merging</span>
+            <button class="issues-chat-close" id="issues-chat-close" title="Close the chat">&times;</button>
+          </div>
+          <div class="issues-chat-note" id="issues-chat-note" hidden></div>
+          <div class="terminal-container" id="issues-chat-term"></div>
+        </div>
         </div>
       </div>
 
@@ -140,9 +159,12 @@
   <script src="vendor/cm-modes/rust.js"></script>
   <script src="vendor/cm-modes/toml.js"></script>
   <script src="vendor/toastui-editor.js"></script>
+  <script src="paths.js"></script>
+  <script src="safe-html.js"></script>
   <script src="session.js"></script>
   <script src="boards.js"></script>
   <script src="sections.js"></script>
+  <script src="github.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

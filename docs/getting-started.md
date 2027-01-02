@@ -61,7 +61,7 @@ repos:
 ---
 ```
 
-1. **Projects → Import from Portfolio…** in the menu bar. Choose the portfolio folder (or the repo that contains `portfolio/`), then the workspace folder your checkouts live under (the first time only).
+1. **Projects → Import Projects from Markdown Files…** in the menu bar. Choose the portfolio folder (or the repo that contains `portfolio/`), then the workspace folder your checkouts live under (the first time only).
 2. The app scans the workspace, up to four folders deep, for git checkouts and matches each repo by its `origin` remote. A project's folder is `<workspace>/<slug>` when that holds all its checkouts, otherwise the folder that does.
 3. Pick a project from the switcher at the left of the top bar. Build opens at the project's folder, and the Build sidebar lists its repos. Repos with no local checkout are greyed out. Each other section opens at its usual folder inside the project when there is one (Ideas at `ideas/` or `research/`, Design at `mockups/`, `diagrams/` or `design/`, Plan & Track at `specs/`, `plan/` or `planning/`, Test at `tests/` or `test/`, Deploy at `deploy/` or `infra/`, Operate at `runbooks/` or `ops/`, Promote at `marketing/`), otherwise at the project's folder, which is always one level up.
 4. To add a single repo or folder that isn't in the portfolio, use **Projects → Add Project Folder…**. Its title comes from the `project:` (or `product:`) field in the folder's `RELEASE.md` or `PRODUCT.md` frontmatter when there is one, so the switcher shows the folder name beside the title (for example `My App · my-app`) whenever they differ. A note beside the switcher confirms the project was added, or updated if a project with that name was already there.
@@ -96,7 +96,7 @@ The **+** at the end of a section's tab strip opens:
 - **New Browser**: an embedded web page. Paste any URL: your GitHub Projects board, CI runs, analytics. The toolbar has back, forward, reload and **Open in system browser**.
 - **New Chat + Preview**: a terminal on the left and a browser on the right. Run your agent (`claude`) in the terminal and open the page you're working on, such as a SharePoint or Google Docs link, on the right. Drag the divider to resize. The app remembers the split for next time.
 
-Clicking a file in the tree opens it in a tab. Markdown files open rendered. Switch to source or WYSIWYG mode to edit them. When a file changes on disk, for example because an agent edited it, its open tab reloads.
+Clicking a file in the tree opens it in a tab. Markdown files open rendered. HTML files open as a preview without their scripts, and without anything from the web: if the page asks for images, fonts or styles online, a bar offers **Load remote content** for that preview. Loading them lets the file's author see it was opened, as opening it in a browser would. Switch to source or WYSIWYG mode to edit them. When a file changes on disk, for example because an agent edited it, its open tab reloads.
 
 ### Signing in to sites in browser tabs
 
@@ -126,7 +126,7 @@ Only `http`, `https` and `file` addresses are accepted. Outside the app the help
 When you quit and reopen the app, your tabs come back where they were, in Build and in every section, along with the section you were in:
 
 - **Files** reopen; any that have since been deleted are skipped.
-- **Terminals** start a fresh shell in the folder they were last in. Scrollback and running programs don't survive a restart, with one exception: a terminal that was running `claude` when you quit runs `claude --continue`, so the conversation picks up again. If two terminals in the same folder were running it, neither is resumed (they would both resume the same conversation). Set `"restoreClaude": false` in the preferences file to turn this off.
+- **Terminals** start a fresh shell in the folder they were last in. Scrollback and running programs don't survive a restart, with one exception: a terminal that was running `claude` when you quit picks up its own conversation again (`claude --resume`), even when several terminals in one folder were running it. If the app can't tell which conversation a terminal had, it uses `claude --continue` when that terminal was the only one in its folder. The Issues chat comes back too, the next time you open Issues. Set `"restoreClaude": false` in the preferences file to turn this off.
 - **Browser** and **Chat + Preview** tabs reload the page they were showing; you stay signed in.
 
 ### A status board in Plan & Track

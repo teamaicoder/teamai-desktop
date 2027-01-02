@@ -6,7 +6,7 @@ const os = require('os');
 const { pathToFileURL } = require('url');
 const { normalizeSession } = require('../renderer/session');
 const { normalizeBoardUrl } = require('../renderer/boards');
-const { exec } = require('child_process');
+const { execFile } = require('child_process');
 
 // ── File system ───────────────────────────────────────────────────────────────
 
@@ -72,6 +72,7 @@ const PREFS_DEFAULT = () => ({
   workspaceRoot: null,
   session: normalizeSession(null),
   restoreClaude: true,
+  showHidden: false,
   sectionHome: {},
   issueBoards: {},
   issuesApp: {},
@@ -112,6 +113,7 @@ function loadPrefs(prefsPath) {
       workspaceRoot: typeof data.workspaceRoot === 'string' ? data.workspaceRoot : null,
       session: normalizeSession(data.session),
       restoreClaude: data.restoreClaude !== false,
+      showHidden: data.showHidden === true,
       sectionHome: normalizeSectionHome(data.sectionHome),
       issueBoards: normalizeIssueBoards(data.issueBoards),
       issuesApp: normalizeIssuesApp(data.issuesApp),
@@ -123,7 +125,9 @@ function loadPrefs(prefsPath) {
 
 function savePrefs(prefsPath, data) {
   fs.mkdirSync(path.dirname(prefsPath), { recursive: true });
-  fs.writeFileSync(prefsPath, JSON.stringify(data, null, 2));
+  // Holds folder paths, page URLs and commands: readable by this user only
+  fs.writeFileSync(prefsPath, JSON.stringify(data, null, 2), { mode: 0o600 });
+  fs.chmodSync(prefsPath, 0o600);
 }
 
 // ── Preview browser ───────────────────────────────────────────────────────────
@@ -371,7 +375,7 @@ function mergeProjects(existing, imported) {
 function importProjects({ portfolioDir, workspaceRoot, existing }) {
   const imported = readPortfolio(portfolioDir);
   if (!imported.length) {
-    throw new Error(`No project files found in ${portfolioDir}. A portfolio is a folder of <slug>.md files with a title or repos in their frontmatter, or a repo containing portfolio/. To add a single project, use Add Project Folder.`);
+    throw new Error(`No project files found in ${portfolioDir}. Choose a folder with one <slug>.md file per project, each with a title or repos in its frontmatter (or a repo with such a folder named portfolio/). To add one repo, use Add project folder instead.`);
   }
   const resolved = resolveProjects(imported, scanWorkspace(workspaceRoot), workspaceRoot);
   return mergeProjects(existing, resolved);
@@ -843,11 +847,44 @@ function parseOpenRequest(line) {
   return { url, ptyId };
 }
 
+// ── Claude Code sessions ─────────────────────────────────────────────────────
+//
+// Claude Code writes a record for each running session, <config>/sessions/<pid>.json
+// (config: $CLAUDE_CONFIG_DIR or ~/.claude). Only two fields are used: the
+// session's ID, which must be a UUID, and its folder, which must be the
+// terminal's. Anything else (no record, another shape, another folder) → null,
+// and the terminal falls back to `claude --continue`.
+
+const CLAUDE_RECORD_MAX_BYTES = 256 * 1024;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function claudeConfigDir(env = process.env, home = os.homedir()) {
+  return env.CLAUDE_CONFIG_DIR && path.isAbsolute(env.CLAUDE_CONFIG_DIR) ? env.CLAUDE_CONFIG_DIR : path.join(home, '.claude');
+}
+
+function samePath(a, b) {
+  try { return fs.realpathSync(a) === fs.realpathSync(b); } catch { return false; }
+}
+
+function claudeSessionOf(pid, cwd, configDir = claudeConfigDir()) {
+  if (!Number.isInteger(pid) || pid <= 0 || !cwd) return null;
+  try {
+    const file = path.join(configDir, 'sessions', `${pid}.json`);
+    if (fs.statSync(file).size > CLAUDE_RECORD_MAX_BYTES) return null;
+    const rec = JSON.parse(fs.readFileSync(file, 'utf8'));
+    if (!rec || typeof rec.sessionId !== 'string' || !UUID.test(rec.sessionId)) return null;
+    if (typeof rec.cwd !== 'string' || !samePath(rec.cwd, cwd)) return null;
+    return rec.sessionId.toLowerCase();
+  } catch {
+    return null;
+  }
+}
+
 // ── Git ───────────────────────────────────────────────────────────────────────
 
 function gitBranch(dirPath) {
   return new Promise(resolve => {
-    exec(`git -C "${dirPath}" rev-parse --abbrev-ref HEAD`, (err, stdout) => {
+    execFile('git', ['-C', String(dirPath), 'rev-parse', '--abbrev-ref', 'HEAD'], (err, stdout) => {
       resolve(err ? null : (stdout.trim() || null));
     });
   });
@@ -858,13 +895,22 @@ function gitBranch(dirPath) {
 // ptySpawn / ptyWrite / ptyResize / ptyKill accept the ptys Map and nodePty
 // explicitly so tests can inject mocks and inspect state without electron.
 
-function ptySpawn(nodePty, ptys, seq, { cwd, cols = 80, rows = 24, env = {} }, onData, onExit) {
+// On macOS the terminal shell is a login shell, as in Terminal.app and iTerm.
+// An app opened from Finder gets a bare PATH, and Homebrew (and so a
+// Homebrew or npm-installed `claude`) is added in ~/.zprofile, which only a
+// login shell reads.
+function shellArgs(shell, platform = process.platform) {
+  if (platform !== 'darwin') return [];
+  return /(^|\/)(zsh|bash|sh|fish|ksh|tcsh|csh)$/.test(shell) ? ['-l'] : [];
+}
+
+function ptySpawn(nodePty, ptys, seq, { cwd, cols = 80, rows = 24, env = {}, platform = process.platform }, onData, onExit) {
   if (!nodePty) throw new Error('node-pty is not installed. Run: npm run setup');
 
   const id = String(seq);
   const shell = process.env.SHELL || (process.platform === 'win32' ? 'cmd.exe' : '/bin/bash');
 
-  const pty = nodePty.spawn(shell, [], {
+  const pty = nodePty.spawn(shell, shellArgs(shell, platform), {
     name: 'xterm-256color',
     cols,
     rows,
@@ -909,6 +955,6 @@ module.exports = {
   PROMPT_MAX_CHARS, ACTION_PAYLOAD_MAX_BYTES,
   isAppUrl, parseAppUrl, cleanPrompt, claudeCommand, validateTerminalRequest, parseActionPayload,
   actionFollowup, lastLine, addInAppMarker, stripInAppMarker,
-  gitBranch,
-  ptySpawn, ptyWrite, ptyResize, ptyKill,
+  gitBranch, claudeSessionOf, claudeConfigDir,
+  shellArgs, ptySpawn, ptyWrite, ptyResize, ptyKill,
 };
