@@ -580,6 +580,9 @@ html, body { height: 100%; overflow: hidden; font-family: -apple-system, BlinkMa
 }
 .split-divider:hover, .split-divider.dragging { background: var(--color-primary); }
 .split-preview { flex: 1; min-width: 0; }
+.remote-bar { display: flex; align-items: center; gap: 10px; padding: 6px 10px; background: #fff8e1; border-bottom: 1px solid #f0d98c; color: #5d4a00; font-size: 12px; }
+.remote-bar[hidden] { display: none; }
+.remote-bar span { flex: 1; }
 .split-hint {
   display: flex;
   flex-wrap: wrap;

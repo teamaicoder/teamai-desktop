@@ -1003,6 +1003,17 @@ function resolveMarkdownImages(root, dir) {
   }
 }
 
+// HTML previews waiting to hear that web content was blocked: path → [{ bar, show }]
+const remoteBlockedListeners = new Map();
+function onRemoteBlocked(filePath, bar, show) {
+  const list = (remoteBlockedListeners.get(filePath) || []).filter(l => l.bar.isConnected);
+  list.push({ bar, show });
+  remoteBlockedListeners.set(filePath, list);
+}
+window.api.onPreviewRemoteBlocked(filePath => {
+  for (const l of remoteBlockedListeners.get(filePath) || []) if (l.bar.isConnected) l.show();
+});
+
 // ── HTML preview pane ─────────────────────────────────────────────────────────
 function buildHtmlPane(pane, toolbar, body, tab) {
   body.style.flex = '1';
@@ -1029,14 +1040,34 @@ function buildHtmlPane(pane, toolbar, body, tab) {
   }
 
   // Preview mode — a sandboxed iframe (no scripts) loading the file directly.
-  // Main lets a frame load in this window only for a file allowed here.
+  // Main lets a frame load in this window only for a file allowed here. Web
+  // content the file asks for (images, fonts, styles) is blocked until the user
+  // presses Load remote content, for this preview only.
   const iframe = document.createElement('iframe');
   iframe.className = 'html-preview';
   iframe.sandbox = 'allow-same-origin allow-forms allow-popups';
-  window.api.allowHtmlPreview(tab.path).then(() => {
-    iframe.src = TacPaths.fileUrl(tab.path);
-    body.appendChild(iframe);
-  });
+  const bar = document.createElement('div');
+  bar.className = 'remote-bar';
+  bar.hidden = true;
+  const note = document.createElement('span');
+  note.textContent = 'This page asks for images, fonts or styles from the web, which are blocked. Loading them lets the file\'s author see it was opened.';
+  const load = document.createElement('button');
+  load.className = 'toolbar-btn remote-load';
+  load.textContent = 'Load remote content';
+  load.onclick = async () => {
+    await window.api.previewRemote(tab.path, true);
+    bar.hidden = true;
+    iframe.src = TacPaths.fileUrl(tab.path);   // load it again, with web content
+  };
+  bar.append(note, load);
+  body.appendChild(bar);
+  onRemoteBlocked(tab.path, bar, () => { bar.hidden = false; });
+  window.api.previewRemote(tab.path, false)
+    .then(() => window.api.allowHtmlPreview(tab.path))
+    .then(() => {
+      iframe.src = TacPaths.fileUrl(tab.path);
+      body.appendChild(iframe);
+    });
 
   const sourceBtn = document.createElement('button');
   sourceBtn.className = 'toolbar-btn';

@@ -96,7 +96,7 @@ The **+** at the end of a section's tab strip opens:
 - **New Browser**: an embedded web page. Paste any URL: your GitHub Projects board, CI runs, analytics. The toolbar has back, forward, reload and **Open in system browser**.
 - **New Chat + Preview**: a terminal on the left and a browser on the right. Run your agent (`claude`) in the terminal and open the page you're working on, such as a SharePoint or Google Docs link, on the right. Drag the divider to resize. The app remembers the split for next time.
 
-Clicking a file in the tree opens it in a tab. Markdown files open rendered. Switch to source or WYSIWYG mode to edit them. When a file changes on disk, for example because an agent edited it, its open tab reloads.
+Clicking a file in the tree opens it in a tab. Markdown files open rendered. HTML files open as a preview without their scripts, and without anything from the web: if the page asks for images, fonts or styles online, a bar offers **Load remote content** for that preview. Loading them lets the file's author see it was opened, as opening it in a browser would. Switch to source or WYSIWYG mode to edit them. When a file changes on disk, for example because an agent edited it, its open tab reloads.
 
 ### Signing in to sites in browser tabs
 

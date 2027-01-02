@@ -106,6 +106,8 @@ try {
     ptyResize: (id, cols, rows) => ipcRenderer.send('pty:resize', { id, cols, rows }),
     ptyKill:   id             => ipcRenderer.send('pty:kill',   { id }),
     ptyInfo:   ids            => ipcRenderer.invoke('pty:info', ids),
+    previewRemote:       (p, allow) => ipcRenderer.invoke('preview:remote', { path: p, allow }),
+    onPreviewRemoteBlocked: cb => ipcRenderer.on('preview:remote-blocked', (_, msg) => cb(msg && msg.path)),
     issuesChatCommand: (slug, app, session, resume) => ipcRenderer.invoke('issues:chat-command', { slug, app, session, resume }),
     onShowHidden: cb => ipcRenderer.on('view:show-hidden', (_, msg) => cb(!!(msg && msg.on))),
 

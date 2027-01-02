@@ -380,11 +380,39 @@ function guardAppSession() {
   const ses = session.defaultSession;
   denyPermissions(ses);
   noDictionaryDownload(ses);
-  ses.webRequest.onBeforeRequest({ urls: ['file://*/*'] }, (details, callback) => {
-    const cancel = details.resourceType === 'script' && !appScriptAllowed(details.url, __dirname);
-    if (cancel) console.log(`[main] blocked script ${details.url}`);
-    callback({ cancel });
+  ses.webRequest.onBeforeRequest({ urls: ['<all_urls>'] }, (details, callback) => {
+    if (details.url.startsWith('file:')) {
+      const cancel = details.resourceType === 'script' && !appScriptAllowed(details.url, __dirname);
+      if (cancel) console.log(`[main] blocked script ${details.url}`);
+      return callback({ cancel });
+    }
+    // The main window itself loads nothing from the web. A previewed HTML file
+    // may, but only after the user presses Load remote content for it: loading
+    // lets the file's author see it was opened. Requests made by main itself
+    // (no web contents) aren't affected.
+    if (!details.webContents || !/^(https?|wss?):/i.test(details.url)) return callback({});
+    const preview = previewPathOfFrame(details.frame);
+    if (preview && previewRemoteAllowed.has(preview)) return callback({});
+    if (preview && !previewRemoteNotified.has(preview)) {
+      previewRemoteNotified.add(preview);
+      try { details.webContents.send('preview:remote-blocked', { path: preview }); } catch {}
+    }
+    console.log(`[main] blocked web request from the main window ${details.url.slice(0, 200)}`);
+    callback({ cancel: true });
   });
+}
+
+// The previewed HTML file a frame belongs to (itself or an ancestor), or null
+function previewPathOfFrame(frame) {
+  for (let f = frame; f; f = f.parent) {
+    try {
+      const u = new URL(f.url);
+      if (u.protocol !== 'file:') continue;
+      const p = path.resolve(require('url').fileURLToPath(u));
+      if (previewFrames.has(p)) return p;
+    } catch {}
+  }
+  return null;
 }
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
 app.on('activate', () => {
@@ -404,6 +432,19 @@ ipcMain.on('app:homedir', event => { event.returnValue = app.getPath('home'); })
 // HTML files the user has opened in a preview tab, the only frames the main
 // window may load. The preview iframe is sandboxed without scripts.
 const previewFrames = new Set();
+
+// Web content for one previewed HTML file: off for every new preview, on only
+// while the user has pressed Load remote content for it; never remembered
+const previewRemoteAllowed = new Set();
+const previewRemoteNotified = new Set();
+ipcMain.handle('preview:remote', (_, { path: filePath, allow } = {}) => {
+  if (typeof filePath !== 'string' || !path.isAbsolute(filePath)) return false;
+  const p = path.resolve(filePath);
+  previewRemoteNotified.delete(p);
+  if (allow === true) previewRemoteAllowed.add(p);
+  else previewRemoteAllowed.delete(p);
+  return true;
+});
 
 ipcMain.handle('preview:allow-frame', (_, filePath) => {
   if (typeof filePath !== 'string' || !path.isAbsolute(filePath)) return false;
