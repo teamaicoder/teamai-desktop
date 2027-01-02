@@ -371,7 +371,7 @@ function mergeProjects(existing, imported) {
 function importProjects({ portfolioDir, workspaceRoot, existing }) {
   const imported = readPortfolio(portfolioDir);
   if (!imported.length) {
-    throw new Error(`No project files found in ${portfolioDir}. A portfolio is a folder of <slug>.md files with a title or repos in their frontmatter, or a repo containing portfolio/. To add a single project, use Add Project Folder.`);
+    throw new Error(`No project files found in ${portfolioDir}. Choose a folder with one <slug>.md file per project, each with a title or repos in its frontmatter (or a repo with such a folder named portfolio/). To add one repo, use Add project folder instead.`);
   }
   const resolved = resolveProjects(imported, scanWorkspace(workspaceRoot), workspaceRoot);
   return mergeProjects(existing, resolved);

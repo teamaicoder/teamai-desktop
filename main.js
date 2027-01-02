@@ -266,8 +266,8 @@ ipcMain.handle('projects:import', async (event, { portfolioDir, workspaceRoot, e
   const win = BrowserWindow.fromWebContents(event.sender);
   if (pick || !portfolioDir) {
     const res = await dialog.showOpenDialog(win, {
-      title: 'Choose your portfolio folder',
-      message: 'The folder of project files (<slug>.md), or the repo that contains portfolio/',
+      title: 'Choose your folder of project files',
+      message: 'A folder with one <slug>.md file per project. To add one repo, use Add project folder instead.',
       defaultPath: portfolioDir || defaultWorkspaceRoot(),
       properties: ['openDirectory'],
     });
@@ -1018,9 +1018,9 @@ function addWorkbenchMenu() {
   menu.append(new MenuItem({
     label: 'Projects',
     submenu: [
-      { id: 'projects-import', label: 'Import from Portfolio…', click: () => sendToWindows('projects:command', { type: 'import' }) },
-      { id: 'projects-reimport', label: 'Re-import Projects', click: () => sendToWindows('projects:command', { type: 'reimport' }) },
       { id: 'projects-add-folder', label: 'Add Project Folder…', click: () => sendToWindows('projects:command', { type: 'add-folder' }) },
+      { id: 'projects-import', label: 'Import Projects from Markdown Files…', click: () => sendToWindows('projects:command', { type: 'import' }) },
+      { id: 'projects-reimport', label: 'Re-import Projects', click: () => sendToWindows('projects:command', { type: 'reimport' }) },
     ],
   }));
   Menu.setApplicationMenu(menu);
