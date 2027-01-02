@@ -42,7 +42,9 @@ test('a folder named with spaces, accents, #, %, & and quotes opens and previews
     await expect(pane.locator('.xterm')).toBeVisible();
     await pane.locator('.xterm').click();
     await win.keyboard.type('pwd > "$TMPDIR_MARK"\n'.replace('$TMPDIR_MARK', path.join(parent, 'cwd.txt')));
-    await expect.poll(() => fs.existsSync(path.join(parent, 'cwd.txt')) && fs.readFileSync(path.join(parent, 'cwd.txt'), 'utf8').trim()).toBe(fs.realpathSync(dir));
+    // (compared as real paths: on macOS the temp folder is reached through a link)
+    const cwdFile = path.join(parent, 'cwd.txt');
+    await expect.poll(() => fs.existsSync(cwdFile) && fs.realpathSync(fs.readFileSync(cwdFile, 'utf8').trim())).toBe(fs.realpathSync(dir));
   } finally {
     await app.close();
     fs.rmSync(parent, { recursive: true, force: true });
