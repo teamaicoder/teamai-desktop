@@ -63,6 +63,9 @@ describe('updateOffer', () => {
     expect(updateOffer(release('v0.1.2', { prerelease: true }), '0.1.1', null)).toBeNull();
     expect(updateOffer(release('nightly'), '0.1.1', null)).toBeNull();
     expect(updateOffer(release('v0.1.2', { html_url: 'http://github.com/x' }), '0.1.1', null)).toBeNull();
+    for (const html_url of ['https://github.com:8443/x', 'https://user@github.com/x', 'https://github.com.evil.example/x', 'javascript:alert(1)']) {
+      expect(updateOffer(release('v0.1.2', { html_url }), '0.1.1', null)).toBeNull();
+    }
     expect(updateOffer(release('v0.1.2', { html_url: 'https://evil.example/x' }), '0.1.1', null)).toBeNull();
     expect(updateOffer(release('v0.1.2', { html_url: 'not a url' }), '0.1.1', null)).toBeNull();
     expect(updateOffer(null, '0.1.1', null)).toBeNull();
@@ -79,4 +82,9 @@ describe('state file', () => {
     expect(loadState(file)).toEqual({ enabled: false, lastAt: null, dismissed: null });
     fs.rmSync(dir, { recursive: true, force: true });
   });
+});
+
+test('an unwritable state file is reported, not thrown', () => {
+  const { saveState } = require('../main/update-check');
+  expect(saveState('/nonexistent-dir/for-sure/update-check.json', { enabled: true })).toBe(false);
 });

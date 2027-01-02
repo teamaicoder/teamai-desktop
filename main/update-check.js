@@ -45,8 +45,15 @@ function loadState(file) {
   }
 }
 
+// Returns false if the state couldn't be written (the check still works, it
+// just may ask again sooner)
 function saveState(file, state) {
-  fs.writeFileSync(file, JSON.stringify(normalizeState(state), null, 2));
+  try {
+    fs.writeFileSync(file, JSON.stringify(normalizeState(state), null, 2));
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 function shouldCheck(state, now) {
@@ -62,7 +69,7 @@ function updateOffer(release, current, dismissed) {
   if (dismissed && !isNewer(version, dismissed)) return null;
   let url;
   try { url = new URL(release.html_url); } catch { return null; }
-  if (url.protocol !== 'https:' || url.hostname !== 'github.com') return null;
+  if (url.protocol !== 'https:' || url.hostname !== 'github.com' || url.port !== '' || url.username || url.password) return null;
   return { version, url: url.href };
 }
 
