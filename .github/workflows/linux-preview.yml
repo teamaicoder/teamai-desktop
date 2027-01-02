@@ -1,0 +1,63 @@
+name: Linux preview
+
+# Builds the Linux .deb (a preview: not a supported platform yet), installs it
+# on a clean Ubuntu 24.04 VM with unprivileged user namespaces restricted, as
+# on a desktop install, and checks it starts with Chromium's sandbox on.
+# A manual run also keeps the .deb as a build artifact for testing.
+
+on:
+  pull_request:
+    paths:
+      - package.json
+      - package-lock.json
+      - main.js
+      - build/**
+      - .github/workflows/linux-preview.yml
+  workflow_dispatch:
+
+concurrency:
+  group: linux-preview-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  deb:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Restrict unprivileged user namespaces, as Ubuntu 24.04 desktop does
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=1
+
+      - name: Install (compiles node-pty for Electron)
+        run: npm ci
+
+      - name: Copy vendor assets
+        run: npm run setup
+
+      - name: Unit tests
+        timeout-minutes: 3
+        run: npm test
+
+      - name: Build the .deb
+        run: npm run dist:linux
+
+      - name: Install, run sandboxed from a clean home folder, remove
+        timeout-minutes: 5
+        run: build/check-linux-install.sh
+
+      - name: Keep the .deb (manual runs only)
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-preview-deb
+          path: dist/*.deb
+          retention-days: 7
