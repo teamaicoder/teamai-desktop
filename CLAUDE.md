@@ -36,7 +36,7 @@ The app follows Electron's standard two-process model with strict context isolat
 - `main/handlers.js` — pure Node functions for fs, prefs, git (`exec git rev-parse`), and PTY lifecycle. Designed to be injectable for tests (no Electron imports; `nodePty` and `ptys` are passed in explicitly).
 
 **Preload** (`preload.js`)
-- Exposes `window.api` to the renderer via `contextBridge`. This is the only bridge between the sandboxed renderer and Node. All calls go through IPC channels prefixed by domain: `fs:*`, `prefs:*`, `git:*`, `pty:*`, `md:*`, `dialog:*`, `browser:*`, `workbench:*`, `projects:*`, `preview:*` (`preview:open`, pages sent from terminals), `home:*` (status boards).
+- Exposes `window.api` to the renderer via `contextBridge`. This is the only bridge between the sandboxed renderer and Node. All calls go through IPC channels prefixed by domain: `fs:*`, `prefs:*`, `git:*`, `pty:*`, `md:*`, `dialog:*`, `browser:*`, `workbench:*`, `projects:*`, `preview:*` (`preview:open`, pages sent from terminals), `home:*` (status boards), `github:*` (sign-in).
 - Markdown rendering (`marked`) runs in the main process and is called via `md:render` IPC — it never runs in the renderer.
 
 **Renderer** (`renderer/`)
@@ -84,6 +84,12 @@ The app follows Electron's standard two-process model with strict context isolat
 - `teamaicoder://action?payload=<JSON object>`: runs `sectionHome[section].actionCommand` (from prefs on disk) with `runShell` (`$SHELL -lc`, cwd home, 60 s, one at a time per section), payload JSON on stdin (max 64 KB, must parse as an object). Events: `action-start`, then `action-done { message: last stdout line }` (renderer shows it in `.home-note` and forces a refresh, bypassing the throttle) or `action-failed { message: stderr tail }` (the `.home-error` box). After success, `payload.followup = { project, prompt }` runs the terminal action. Refusals send `error`.
 - Pure helpers in `main/handlers.js`: `isAppUrl`, `parseAppUrl`, `cleanPrompt`, `claudeCommand`, `validateTerminalRequest`, `parseActionPayload`, `actionFollowup`, `lastLine`, `addInAppMarker`, `stripInAppMarker`.
 
+**GitHub sign-in** (`main/github-auth.js`, wired in `main.js`, UI in `renderer/github.js`)
+- OAuth device flow with the public client ID from `package.json` `teamaicoder.githubClientId` (or `TAC_GITHUB_CLIENT_ID`); no client secret ships. With no client ID the top-bar panel says sign-in isn't set up. No scopes are requested yet.
+- The token stays in main: `safeStorage`-encrypted in `userData/github-token.bin` (mode 0600), kept in memory only when Linux has no secret service (`basic_text` backend). It never goes to the renderer, prefs, logs or PTY environments. The renderer sees `github:status` `{ configured, signedIn, account, pending, persistent }`.
+- A `/user` 401 at launch clears the token (revoked on GitHub). Other failures keep it and show "offline".
+- Test mode honours `TAC_GITHUB_URL` / `TAC_GITHUB_API_URL` (a stub server) and swaps `safeStorage` for a stand-in, so tests never reach GitHub or the real keychain.
+
 **Vendor assets** (`renderer/vendor/`)
 - Copied by `npm run setup` from `node_modules`. Never edit these files directly.
 - `codemirror.js` + `codemirror.css` — base CodeMirror 5 library.
@@ -124,4 +130,5 @@ The app follows Electron's standard two-process model with strict context isolat
   - `section-home.test.js` — status board: pinned Status tab first in Plan & Track, background refresh and 2-minute throttle, Refresh, file links inside the page (with the `?in=teamaicoder` marker), All/This project toggle, inline errors, the set-up dialog, kept first and not duplicated after a relaunch, cleared from the menu
   - `board-actions.test.js` — `teamaicoder://` links and forms on a board (stand-in `claude` on PATH, an action script recording stdin): terminal link opens a split at the project root with the quoted prompt, empty prompt, unknown slug error, action payload on stdin with success note and forced refresh, GET form and `target=_blank` actions, failing action stderr, followup terminal, missing action command, links ignored in an ordinary browser tab
   - `issues.test.js` — Issues: empty states (no project, no board), the board dialog (invalid address, non-GitHub hint), the board shown in the section's host on the preview session, one board per app, hidden when leaving and not reloaded on return, removing a board, the shared sign-in cookie, boards, chosen app and the open section kept across restarts
+  - `github-signin.test.js` — GitHub sign-in against a stub server: not set up without a client ID, device code shown and copied, account after approval and after a relaunch, token kept out of the page and prefs, sign out and the revoke page, a revoked token signs out at launch, cancel stops polling, declining on GitHub
   - `projects.test.js` — projects: import a fixture portfolio, the switcher with phase/health chips, choosing a project (Build repo list, missing repos greyed, sections at the project folder), Add Project Folder (folder name beside a differing title, Added/Updated note), Re-import from the menu, active project kept across restarts, each section opening at its conventional folder (Promote at `marketing/`); apps from `teamaicoder.json` (multi-path app heading, monorepo slice, missing folder greyed, Edit apps), Define apps creates the file, outside edits and a broken file show straight away
