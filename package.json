@@ -15,7 +15,7 @@
     "dist": "electron-builder --mac dir",
     "postinstall": "electron-rebuild -f",
     "dist:release": "electron-builder --mac dmg zip --arm64 --x64 --publish never",
-    "dist:linux": "electron-builder --linux deb --x64 --publish never"
+    "dist:linux": "umask 022 && electron-builder --linux deb --x64 --publish never"
   },
   "build": {
     "appId": "com.teamaicoder.app",
